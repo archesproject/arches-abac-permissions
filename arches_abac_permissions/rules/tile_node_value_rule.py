@@ -4,7 +4,7 @@ from typing import NamedTuple
 
 from django.apps import apps
 from django.core.exceptions import ValidationError
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 
@@ -104,9 +104,7 @@ class TileNodeValueRule(InclusionRule):
         if tiles is None:
             return ResourceInstance.objects.none()
         return ResourceInstance.objects.filter(
-            pk__in=tiles.filter(resourceinstance__graph_id=args.graph_id).values(
-                "resourceinstance_id"
-            )
+            Exists(tiles.filter(resourceinstance_id=OuterRef("pk")))
         )
 
     @classmethod
