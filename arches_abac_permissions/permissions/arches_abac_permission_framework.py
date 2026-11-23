@@ -44,10 +44,11 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
     ``user_can_edit_resource``, ``user_can_delete_resource``,
     ``has_group_perm``), in ``get_permitted_resourceinstance_ids``, which drives
     ``filter_resource_queryset`` and so SQL-based search such as arches-search,
-    and in ``get_filtered_instances``
+    in ``get_filtered_instances``
     (read access only), which drives map tiles, related resources and the geo
-    and resource listing APIs. Elasticsearch results are not yet filtered by
-    rules.
+    and resource listing APIs, and in ``get_permission_search_filter``, which
+    drives Elasticsearch search for the rules that can be expressed there (see
+    ``InclusionRule.get_search_filter``).
     """
 
     def __init__(self):
@@ -202,9 +203,14 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
         )
 
     def get_permission_search_filter(self, user: User) -> Bool:
-        # TODO: OR in an ABAC-derived search filter once rule evaluation
-        # exists.
-        return super().get_permission_search_filter(user)
+        has_access = Bool().should(super().get_permission_search_filter(user))
+        for rule in self.get_granted_rules(user, "models.view_resourceinstance"):
+            search_filter = self.evaluate_rule(
+                rule, lambda r: r.get_search_filter_for_rule(), default=None
+            )
+            if search_filter is not None and has_clauses(search_filter):
+                has_access.should(search_filter)
+        return Bool().filter(has_access)
 
     def get_perms(
         self, user_or_group: User | Group, obj: ResourceInstance
@@ -212,3 +218,11 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
         perms = super().get_perms(user_or_group, obj)
         abac_perms = self.get_abac_perms(user_or_group, obj)
         return perms + sorted(abac_perms.difference(perms))
+
+
+def has_clauses(search_filter):
+    """Elasticsearch matches every resource with an empty bool, so it isn't a filter."""
+    clauses = search_filter.dsl.get("bool")
+    if clauses is None:
+        return True
+    return any(clauses.get(kind) for kind in ("filter", "must", "should", "must_not"))
