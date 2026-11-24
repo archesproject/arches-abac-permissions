@@ -11,6 +11,7 @@ from arches.app.models.models import (
     ResourceInstance,
     ResourceInstanceLifecycleState,
 )
+from arches.app.search.elasticsearch_dsl_builder import Bool, Term
 from arches_abac_permissions.models import InclusionRule
 from arches_abac_permissions.rule_types import RuleType
 
@@ -57,6 +58,20 @@ class LifecycleStateRule(InclusionRule):
         graph_id, state_id = ids
         return ResourceInstance.objects.filter(
             graph_id=graph_id, resource_instance_lifecycle_state_id=state_id
+        )
+
+    @classmethod
+    def get_elasticsearch_filter(cls, inclusion_rule):
+        ids = cls.get_args(inclusion_rule.definition)
+        if ids is None:
+            return None
+        graph_id, state_id = ids
+        return (
+            Bool()
+            .filter(Term(field="graph_id", term=str(graph_id)))
+            .filter(
+                Term(field="resource_instance_lifecycle_state_id", term=str(state_id))
+            )
         )
 
     @classmethod
