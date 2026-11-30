@@ -87,6 +87,19 @@ class CombinedRule(InclusionRule):
         )
 
     @classmethod
+    def names_of_rules_including(cls, rule_id):
+        rule_id = str(rule_id)
+        return list(
+            InclusionRule.objects.filter(
+                Q(definition__rule_ids__contains=[rule_id])
+                | Q(definition__exclude_rule_ids__contains=[rule_id]),
+                classname=cls.__name__,
+            )
+            .order_by("name")
+            .values_list("name", flat=True)
+        )
+
+    @classmethod
     def validate_definition(cls, inclusion_rule):
         if str(inclusion_rule.pk) in cls.load_rules(inclusion_rule.definition):
             raise ValidationError(_("A combined rule cannot include itself."))

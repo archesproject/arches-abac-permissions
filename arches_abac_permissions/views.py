@@ -28,6 +28,7 @@ from arches_abac_permissions.rule_types import (
     get_rule_type_for_rule,
     get_rule_types,
 )
+from arches_abac_permissions.rules.combined_rule import CombinedRule
 from arches_abac_permissions.rules.tile_node_value_rule import get_supported_datatypes
 
 GROUP_NAME_MAX_LENGTH = 150
@@ -230,6 +231,15 @@ class RulesView(SuperuserAPIView):
         return JSONResponse(serialize_rule(rule), status=HTTPStatus.CREATED)
 
 
+def lock_rules():
+    # Rule changes are made one at a time, so a check against other rules can't
+    # race another change: two combined rules saved together could each pass
+    # the loop check and make a loop, and a rule could be deleted just as a
+    # combination starting to use it is saved.
+    with connection.cursor() as cursor:
+        cursor.execute(f"LOCK TABLE {InclusionRule._meta.db_table} IN EXCLUSIVE MODE")
+
+
 class RuleView(SuperuserAPIView):
     def get(self, request, rule_id):
         try:
@@ -241,13 +251,7 @@ class RuleView(SuperuserAPIView):
     def put(self, request, rule_id):
         body = self.get_json_body(request)
         with transaction.atomic():
-            # Two combined rules saved together could each pass the check that
-            # a rule doesn't include itself and make a loop between them, so
-            # rule changes are made one at a time.
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    f"LOCK TABLE {InclusionRule._meta.db_table} IN EXCLUSIVE MODE"
-                )
+            lock_rules()
             fields, grants = parse_rule_payload(body, rule_id)
             try:
                 rule = get_rules_queryset().select_for_update().get(pk=rule_id)
@@ -261,7 +265,19 @@ class RuleView(SuperuserAPIView):
         return JSONResponse(serialize_rule(rule))
 
     def delete(self, request, rule_id):
-        deleted, _details = get_rules_queryset().filter(pk=rule_id).delete()
+        with transaction.atomic():
+            lock_rules()
+            combinations = CombinedRule.names_of_rules_including(rule_id)
+            if combinations:
+                return JSONErrorResponse(
+                    message=_(
+                        "This rule is used by %(names)s. Remove it there before "
+                        "deleting it."
+                    )
+                    % {"names": ", ".join(combinations)},
+                    status=HTTPStatus.CONFLICT,
+                )
+            deleted, _details = get_rules_queryset().filter(pk=rule_id).delete()
         if not deleted:
             return self.not_found()
         return HttpResponse(status=HTTPStatus.NO_CONTENT)
