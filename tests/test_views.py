@@ -168,9 +168,7 @@ class RuleApiTests(ApiTestCase):
         part = self.create_rule()
         combined = {"operator": "or", "rule_ids": [part["id"]]}
         created = self.create_rule(rule_type="combined", definition=combined)
-        self.assertEqual(
-            created["definition"], {**combined, "exclude_rule_ids": []}
-        )
+        self.assertEqual(created["definition"], {**combined, "exclude_rule_ids": []})
         url = reverse("abac_rule", args=[created["id"]])
         including_itself = {"operator": "or", "rule_ids": [created["id"]]}
         response = self.send(
@@ -215,6 +213,26 @@ class RuleApiTests(ApiTestCase):
         self.assertEqual(self.send("delete", url).status_code, 204)
         self.assertEqual(self.send("delete", url).status_code, 404)
         self.assertFalse(InclusionRule.objects.exists())
+
+    def test_delete_refused_while_a_combination_uses_it(self):
+        part = self.create_rule()
+        combined = self.create_rule(
+            name="Combined",
+            rule_type="combined",
+            definition={
+                "operator": "or",
+                "rule_ids": [self.create_rule()["id"]],
+                "exclude_rule_ids": [part["id"]],
+            },
+        )
+        part_url = reverse("abac_rule", args=[part["id"]])
+        response = self.send("delete", part_url)
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("Combined", response.json()["message"])
+        self.assertTrue(InclusionRule.objects.filter(pk=part["id"]).exists())
+        combined_url = reverse("abac_rule", args=[combined["id"]])
+        self.assertEqual(self.send("delete", combined_url).status_code, 204)
+        self.assertEqual(self.send("delete", part_url).status_code, 204)
 
     def test_validation_errors(self):
         bad_payloads = [
