@@ -100,6 +100,7 @@ const heading = computed(() => {
                 <component
                     :is="form"
                     v-if="form"
+                    :key="draft.id"
                     v-model="draft.definition"
                 />
                 <Message
