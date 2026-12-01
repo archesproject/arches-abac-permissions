@@ -38,4 +38,11 @@ export default [
             "semi": ["error", "always"],
         },
     },
+    {
+        files: ["**/*.spec.ts"],
+        rules: {
+            "vue/one-component-per-file": "off",
+            "vue/require-default-prop": "off",
+        },
+    },
 ];
