@@ -18,7 +18,7 @@
         "vitest": "vitest --run --coverage"
     },
     "dependencies": {
-        "arches": "github:archesproject/arches#v8.2.0-alpha.23"
+        "arches": "github:archesproject/arches#v8.2.0-alpha.29"
     },
     "nodeModulesPaths": {},
     "overrides": {
