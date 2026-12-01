@@ -70,6 +70,11 @@ def delete_block(user, requester):
     return None, None
 
 
+def is_invite_pending(user):
+    """True for an invited account that hasn't set a password or signed in yet."""
+    return not user.has_usable_password() and user.last_login is None
+
+
 def serialize_user_details(user, requester):
     block_code, block_message = delete_block(user, requester)
     profile = UserProfile.objects.filter(user=user).first()
@@ -77,6 +82,7 @@ def serialize_user_details(user, requester):
         **serialize_user(user),
         "email": user.email,
         "phone": profile.phone if profile else "",
+        "invite_pending": is_invite_pending(user),
         "can_delete": block_code is None,
         "delete_block_code": block_code,
         "delete_block_reason": block_message,
@@ -307,6 +313,10 @@ class UserView(SuperuserAPIView):
             raise BadRequest(_("Unknown password action."))
         if errors:
             return field_errors(errors)
+        resend_invite = is_invite_pending(user) and (
+            values["email"].lower() != user.email.lower()
+            or body.get("password_action") == "reset"
+        )
         try:
             with transaction.atomic():
                 for field in ("first_name", "last_name", "email", "username"):
@@ -316,13 +326,20 @@ class UserView(SuperuserAPIView):
                 UserProfile.objects.update_or_create(
                     user=user, defaults={"phone": values["phone"]}
                 )
-                if body.get("password_action") == "reset":
+                if resend_invite:
+                    send_account_email(request, user)
+                elif body.get("password_action") == "reset":
                     send_account_email(request, user, reset=True)
         except IntegrityError:
             return field_errors({"username": _("That username is already in use.")})
         except InviteEmailError:
             return email_failed()
-        return JSONResponse(serialize_user_details(user, request.user))
+        return JSONResponse(
+            {
+                **serialize_user_details(user, request.user),
+                "invite_sent": resend_invite,
+            }
+        )
 
     def delete(self, request, user_id):
         user = self.find(user_id)

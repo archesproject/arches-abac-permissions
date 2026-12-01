@@ -23,7 +23,7 @@ const emit = defineEmits<{
     (e: "deactivate", user: User): void;
 }>();
 
-const { $gettext } = useGettext();
+const { $gettext, $ngettext } = useGettext();
 
 const confirmText = ref("");
 
@@ -74,9 +74,12 @@ function confirmDelete(): void {
             @submit.prevent="confirmDelete"
         >
             <p class="delete-copy">
-                {{ $gettext("This permanently removes") }}
-                <strong class="username">@{{ user.username }}</strong
-                >. {{ $gettext("It can’t be undone.") }}
+                {{
+                    $gettext(
+                        "This permanently removes @%{username}. It can’t be undone.",
+                        { username: user.username },
+                    )
+                }}
             </p>
             <Message
                 v-if="isBlocked"
@@ -92,8 +95,10 @@ function confirmDelete(): void {
                 <ul>
                     <li v-if="groupNames.length">
                         {{
-                            $gettext(
-                                "Removal from %{count} group(s) (%{names})",
+                            $ngettext(
+                                "Removal from %{count} group (%{names})",
+                                "Removal from %{count} groups (%{names})",
+                                groupNames.length,
                                 {
                                     count: String(groupNames.length),
                                     names: groupNames.join(", "),
@@ -103,6 +108,13 @@ function confirmDelete(): void {
                     </li>
                     <li v-else>{{ $gettext("Not a member of any groups") }}</li>
                     <li>{{ $gettext("Can no longer sign in") }}</li>
+                    <li>
+                        {{
+                            $gettext(
+                                "Their notifications, background tasks and search export history are deleted",
+                            )
+                        }}
+                    </li>
                     <li>
                         {{
                             $gettext(
@@ -140,9 +152,8 @@ function confirmDelete(): void {
             </div>
             <div class="confirm-field">
                 <label for="abac-delete-confirm">
-                    {{ $gettext("Type") }}
+                    {{ $gettext("Type the username below to confirm:") }}
                     <strong class="username">{{ user.username }}</strong>
-                    {{ $gettext("to confirm") }}
                 </label>
                 <InputText
                     id="abac-delete-confirm"

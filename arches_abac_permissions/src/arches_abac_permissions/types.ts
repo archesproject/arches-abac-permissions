@@ -85,6 +85,8 @@ export type DeleteBlockCode = "self" | "public" | "superuser" | "history";
 export interface UserDetails extends User {
     email: string;
     phone: string;
+    invite_pending: boolean;
+    invite_sent?: boolean;
     can_delete: boolean;
     delete_block_code: DeleteBlockCode | null;
     delete_block_reason: string | null;

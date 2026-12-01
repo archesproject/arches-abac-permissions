@@ -78,6 +78,15 @@ const UserFormStub = defineComponent({
         return () =>
             h("div", { class: "new-user-form-stub" }, [
                 h("button", {
+                    class: "stub-invited",
+                    onClick: () =>
+                        emit(
+                            "updated",
+                            { ...editedDetails, invite_sent: true },
+                            false,
+                        ),
+                }),
+                h("button", {
                     class: "stub-updated",
                     onClick: () => emit("updated", editedDetails, false),
                 }),
@@ -210,6 +219,17 @@ describe("GroupMembership add user", () => {
         expect(wrapper.find(".new-user-form-stub").exists()).toBe(false);
         expect(wrapper.text()).toContain("Alicia A");
         expect(mocks.toastAdd).toHaveBeenCalledOnce();
+    });
+
+    it("announces a new invitation from the server response", async () => {
+        const wrapper = await mountMembership();
+        await openUser(wrapper);
+        await findByText(wrapper, "Edit account").trigger("click");
+        await wrapper.get(".stub-invited").trigger("click");
+        await flushPromises();
+        expect(mocks.toastAdd.mock.calls[0][0].summary).toContain(
+            "sent a new invitation",
+        );
     });
 
     it("deactivates and reactivates from the toggle", async () => {

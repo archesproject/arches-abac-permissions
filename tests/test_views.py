@@ -535,6 +535,57 @@ class MembershipApiTests(ApiTestCase):
         target.refresh_from_db()
         self.assertEqual(target.first_name, "Tia")
 
+    def make_pending(self):
+        target = self.make_user()
+        target.set_unusable_password()
+        target.save()
+        return target
+
+    def test_pending_user_email_change_resends_invite(self):
+        target = self.make_pending()
+        response = self.patch_user(
+            target, email="new@example.org", password_action="reset"
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(response.json()["invite_sent"])
+        self.assertTrue(response.json()["invite_pending"])
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["new@example.org"])
+        self.assertIn("account has been created", mail.outbox[0].body)
+
+    def test_pending_user_reset_resends_invite_to_same_address(self):
+        target = self.make_pending()
+        response = self.patch_user(target, password_action="reset")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(response.json()["invite_sent"])
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["t@example.org"])
+        self.assertIn("account has been created", mail.outbox[0].body)
+
+    def test_pending_user_without_email_change_sends_nothing(self):
+        target = self.make_pending()
+        response = self.patch_user(target, first_name="Changed")
+        self.assertFalse(response.json()["invite_sent"])
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_active_user_email_change_sends_nothing(self):
+        target = self.make_user()
+        response = self.patch_user(target, email="new@example.org")
+        self.assertFalse(response.json()["invite_sent"])
+        self.assertFalse(response.json()["invite_pending"])
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_pending_invite_failure_rolls_back_email_change(self):
+        target = self.make_pending()
+        with patch(
+            "arches_abac_permissions.membership_views.EmailMultiAlternatives.send",
+            side_effect=OSError("smtp down"),
+        ):
+            response = self.patch_user(target, email="new@example.org")
+        self.assertEqual(response.status_code, 500)
+        target.refresh_from_db()
+        self.assertEqual(target.email, "t@example.org")
+
     def test_toggle_active(self):
         target = self.make_user()
         self.assertFalse(self.patch_user(target, is_active=False).json()["is_active"])

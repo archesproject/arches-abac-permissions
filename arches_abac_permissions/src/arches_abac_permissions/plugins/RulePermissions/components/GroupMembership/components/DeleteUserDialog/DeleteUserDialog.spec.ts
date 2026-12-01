@@ -1,10 +1,17 @@
 import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { defineComponent, h } from "vue";
 
 import DeleteUserDialog from "@/arches_abac_permissions/plugins/RulePermissions/components/GroupMembership/components/DeleteUserDialog/DeleteUserDialog.vue";
 
 import type { User, UserDetails } from "@/arches_abac_permissions/types";
+
+vi.mock("vue3-gettext", () => ({
+    useGettext: () => ({
+        $gettext: (text: string) => text,
+        $ngettext: (text: string) => text,
+    }),
+}));
 
 const DialogStub = defineComponent({
     props: { visible: Boolean, header: String },
@@ -79,7 +86,13 @@ const deleteButton = (wrapper: ReturnType<typeof mountDialog>) =>
 describe("DeleteUserDialog", () => {
     it("lists group memberships", () => {
         expect(mountDialog(deletable).text()).toContain(
-            "Removal from %{count} group(s)",
+            "Removal from %{count} group",
+        );
+    });
+
+    it("warns that notifications and history are deleted", () => {
+        expect(mountDialog(deletable).text()).toContain(
+            "search export history are deleted",
         );
     });
 

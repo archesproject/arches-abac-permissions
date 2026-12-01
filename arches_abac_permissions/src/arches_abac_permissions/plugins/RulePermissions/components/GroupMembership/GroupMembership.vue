@@ -249,18 +249,21 @@ function applyUserDetails(details: UserDetails): void {
 function onUserUpdated(details: UserDetails, resetSent: boolean): void {
     applyUserDetails(details);
     closeUserForm();
+    const name = userDisplayName(details);
     toastSuccess(
-        resetSent
-            ? $gettext("Saved changes and sent a reset link to %{name}", {
-                  name: userDisplayName(details),
+        details.invite_sent
+            ? $gettext("Saved changes and sent a new invitation to %{name}", {
+                  name,
               })
-            : $gettext("Saved changes to %{name}", {
-                  name: userDisplayName(details),
-              }),
+            : resetSent
+              ? $gettext("Saved changes and sent a reset link to %{name}", {
+                    name,
+                })
+              : $gettext("Saved changes to %{name}", { name }),
     );
 }
 
-async function setActive(user: User, isActive: boolean): Promise<void> {
+async function setActive(user: User, isActive: boolean): Promise<boolean> {
     try {
         applyUserDetails(await updateUser(user.id, { is_active: isActive }));
         toastSuccess(
@@ -270,9 +273,10 @@ async function setActive(user: User, isActive: boolean): Promise<void> {
                       name: userDisplayName(user),
                   }),
         );
-        return;
+        return true;
     } catch (error) {
         showError($gettext("Unable to update the account"), error);
+        return false;
     }
 }
 
@@ -329,8 +333,9 @@ async function confirmDelete(user: User): Promise<void> {
 }
 
 async function deactivateFromDelete(user: User): Promise<void> {
-    await setActive(user, false);
-    deleteTarget.value = null;
+    if (await setActive(user, false)) {
+        deleteTarget.value = null;
+    }
 }
 
 async function apply(add: number[], remove: number[]): Promise<void> {

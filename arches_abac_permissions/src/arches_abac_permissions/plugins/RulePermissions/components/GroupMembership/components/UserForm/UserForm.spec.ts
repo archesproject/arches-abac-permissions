@@ -272,6 +272,37 @@ describe("UserForm", () => {
             expect(submitButton(wrapper).attributes("disabled")).toBeDefined();
         });
 
+        it("relabels the options for a pending invitation and can resend", async () => {
+            mocks.updateUser.mockResolvedValue(editedUser);
+            const wrapper = mountForm({ ...editedUser, invite_pending: true });
+            expect(wrapper.text()).toContain("Invitation pending");
+            expect(wrapper.text()).toContain("Don’t resend invitation");
+            expect(wrapper.text()).toContain("Resend invitation");
+            await wrapper.get("#user-password-reset").setValue(true);
+            expect(submitButton(wrapper).text()).toBe(
+                "Save & Resend Invitation",
+            );
+            await wrapper.get("form").trigger("submit");
+            await flushPromises();
+            expect(mocks.updateUser.mock.calls[0][1].password_action).toBe(
+                "reset",
+            );
+        });
+
+        it("forces the invitation when a pending email changes", async () => {
+            const wrapper = mountForm({ ...editedUser, invite_pending: true });
+            await fill(wrapper, "new-user-email", "other@example.org");
+            expect(wrapper.get("#user-password-reset").element.checked).toBe(
+                true,
+            );
+            expect(
+                wrapper.get("#user-password-reset").attributes("disabled"),
+            ).toBeDefined();
+            expect(submitButton(wrapper).text()).toBe(
+                "Save & Resend Invitation",
+            );
+        });
+
         it("saves changes with the keep action", async () => {
             mocks.updateUser.mockResolvedValue(editedUser);
             const wrapper = mountForm(editedUser);

@@ -69,6 +69,7 @@ const countriesByCode = new Map(
 );
 
 const isEditing = computed(() => props.user !== undefined);
+const isInvitePending = computed(() => Boolean(props.user?.invite_pending));
 
 function initialForm(): Record<keyof NewUserPayload, string> & {
     phoneCountry: CountryCode;
@@ -99,6 +100,15 @@ function initialForm(): Record<keyof NewUserPayload, string> & {
 const initial = initialForm();
 const form = reactive({ ...initial });
 const passwordAction = ref<PasswordAction>("keep");
+// A pending invitation is always re-sent when its email changes.
+const isInviteForced = computed(
+    () =>
+        isInvitePending.value &&
+        form.email.trim().toLowerCase() !== props.user?.email.toLowerCase(),
+);
+const effectiveAction = computed<PasswordAction>(() =>
+    isInviteForced.value ? "reset" : passwordAction.value,
+);
 const serverErrors = ref<NewUserFieldErrors>({});
 const generalError = ref("");
 const isSaving = ref(false);
@@ -129,7 +139,7 @@ const phoneCountryName = computed(
 );
 const hasChanges = computed(
     () =>
-        passwordAction.value === "reset" ||
+        effectiveAction.value === "reset" ||
         (isEditing.value
             ? PAYLOAD_FIELDS.some((field) => form[field] !== initial[field])
             : PAYLOAD_FIELDS.some((field) => form[field].trim() !== "")),
@@ -151,10 +161,23 @@ const submitLabel = computed(() => {
     if (!isEditing.value) {
         return $gettext("Create & Send Invite");
     }
-    return passwordAction.value === "reset"
+    if (effectiveAction.value === "reset" && isInvitePending.value) {
+        return $gettext("Save & Resend Invitation");
+    }
+    return effectiveAction.value === "reset"
         ? $gettext("Save & Send Reset Link")
         : $gettext("Save Changes");
 });
+function passwordActionLabel(action: PasswordAction): string {
+    if (isInvitePending.value) {
+        return action === "keep"
+            ? $gettext("Don’t resend invitation")
+            : $gettext("Resend invitation");
+    }
+    return action === "keep"
+        ? $gettext("Keep current password")
+        : $gettext("Email a reset link");
+}
 const title = computed(() =>
     props.user
         ? $gettext("Edit Account: %{name}", {
@@ -221,10 +244,10 @@ async function submit(): Promise<void> {
     };
     try {
         if (props.user) {
-            const resetSent = passwordAction.value === "reset";
+            const resetSent = effectiveAction.value === "reset";
             const updated = await updateUser(props.user.id, {
                 ...payload,
-                password_action: passwordAction.value,
+                password_action: effectiveAction.value,
             });
             isDirty.value = false;
             emit("updated", updated, resetSent);
@@ -418,20 +441,22 @@ async function submit(): Promise<void> {
                         :for="`user-password-${action}`"
                     >
                         <RadioButton
-                            v-model="passwordAction"
+                            :model-value="effectiveAction"
                             name="user-password-action"
+                            :disabled="isInviteForced"
                             :input-id="`user-password-${action}`"
                             :value="action"
+                            @update:model-value="passwordAction = action"
                         />
-                        {{
-                            action === "keep"
-                                ? $gettext("Keep current password")
-                                : $gettext("Email a reset link")
-                        }}
+                        {{ passwordActionLabel(action) }}
                     </label>
                 </div>
                 <div
-                    v-if="isEditing && passwordAction === 'reset'"
+                    v-if="
+                        isEditing &&
+                        !isInvitePending &&
+                        effectiveAction === 'reset'
+                    "
                     class="new-user-note"
                 >
                     <i
@@ -442,6 +467,20 @@ async function submit(): Promise<void> {
                         $gettext(
                             "The person follows the link and chooses a new password. The link expires in %{hours} hours. Their current password keeps working until then.",
                             { hours: String(inviteExpiryHours) },
+                        )
+                    }}</span>
+                </div>
+                <div
+                    v-else-if="isInvitePending"
+                    class="new-user-note"
+                >
+                    <i
+                        class="pi pi-send"
+                        aria-hidden="true"
+                    ></i>
+                    <span>{{
+                        $gettext(
+                            "Invitation pending. They haven’t set a password yet. Changing the email sends a new invitation automatically.",
                         )
                     }}</span>
                 </div>
