@@ -41,7 +41,7 @@ class ResourceSetRule(InclusionRule):
 
     @classmethod
     def get_matching_resources(cls, inclusion_rule):
-        set_id = cls.parse_definition(inclusion_rule.definition)
+        set_id = cls.get_args(inclusion_rule.definition)
         members = ResourceSetMember.objects.filter(resource_set_id=set_id)
         return ResourceInstance.objects.filter(
             pk__in=members.values("resource_instance_id")
@@ -49,21 +49,21 @@ class ResourceSetRule(InclusionRule):
 
     @classmethod
     def matches_resource(cls, inclusion_rule, resource):
-        set_id = cls.parse_definition(inclusion_rule.definition)
+        set_id = cls.get_args(inclusion_rule.definition)
         return ResourceSetMember.objects.filter(
             resource_set_id=set_id, resource_instance_id=resource.pk
         ).exists()
 
     @classmethod
     def validate_definition(cls, inclusion_rule):
-        set_id = cls.parse_definition(inclusion_rule.definition)
+        set_id = cls.get_args(inclusion_rule.definition)
         try:
             ResourceSet.objects.get(pk=set_id)
         except (ResourceSet.DoesNotExist, ValidationError):
             raise ValidationError(_("%s is not the id of a resource set.") % set_id)
 
     @staticmethod
-    def parse_definition(definition):
+    def get_args(definition):
         if not RESOURCE_SETS_INSTALLED:
             raise ValidationError(_("Resource set rules require arches-resource-sets."))
         set_id = definition.get("resource_set_id")

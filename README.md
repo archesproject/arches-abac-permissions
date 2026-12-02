@@ -135,6 +135,7 @@ Things to be aware of:
 - **Superusers bypass permission checks**, so rules have no visible effect for them. Test with a non-superuser user.
 - **Users also need the model-level `read_nodegroup` permission** ("Models | node group | Read") to read a resource. Arches requires this in addition to resource-instance permissions.
 - A group permission with no permissions selected grants nothing, and its rule is not evaluated.
+- **Node value rules store the node's nodegroup and datatype when saved.** If the node later moves to another nodegroup or changes datatype (e.g. after graph changes), the rule matches nothing until you edit and save it again.
 - **Granting to Guest makes resources public.** Arches signs logged-out visitors in as the `anonymous` user, which belongs to Guest, so a rule granted to Guest (or to any group containing `anonymous`) applies to everyone who isn't logged in.
 
 ### Available rule classes
@@ -288,7 +289,6 @@ Things to be aware of:
 
 - **Anyone who can edit the node controls access.** A user who can save a tile on that node (or a bulk load or ETL writing tiles) can change which resources match, for example making a record public, or giving their own group Delete. Lock the node down with nodegroup permissions so only trusted groups can edit it.
 - **Matching is exact.** Text is case sensitive and must match the whole value; dates aren't compared as dates. Numbers with more precision than a float can hold (e.g. `0.1000000000000000000001`) are rejected rather than rounded.
-- Nodes of draft resource models can't be used; publish the model first.
 - Concept and concept-list nodes, and other datatypes, aren't supported.
 - **Deleting the node or the resource model breaks the rule.** It then matches nothing, and an error is logged each time it's evaluated.
 
@@ -325,7 +325,6 @@ Things to be aware of:
 - **The area is GeoJSON in longitude/latitude (WGS 84):** a polygon, point or line (or their `Multi*` forms), or a flat `GeometryCollection` of them mixing types. Only `type`, `coordinates` and `geometries` are kept, so any `crs` is dropped.
 - **`buffer` is an optional distance in meters (0 to 100,000), and is required for points and lines.** Each part is buffered with PostGIS geography, so the distance is accurate at any latitude, and the buffered parts are merged. Set it with the map's built-in **Buffer** control in Map Tools (any unit; it is converted to meters and applied to every shape). The map previews the buffer, but the backend result is authoritative. The buffered area must stay within the limits below.
 - The area may have at most 10,000 vertices and be at most 180° of longitude wide; areas crossing the antimeridian aren't supported. Overlapping polygons are merged.
-- Nodes of draft resource models can't be used; publish the model first.
 - **Deleting the node or the resource model breaks the rule.** It then matches nothing, and an error is logged each time it's evaluated.
 
 ## Indexes for rules

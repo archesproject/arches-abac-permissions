@@ -1,5 +1,6 @@
 import uuid
 from decimal import Decimal, InvalidOperation
+from typing import NamedTuple
 
 from django.apps import apps
 from django.core.exceptions import ValidationError
@@ -8,7 +9,6 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 
 from arches.app.models.models import (
-    GraphModel,
     Language,
     Node,
     ResourceInstance,
@@ -49,6 +49,15 @@ def parse_uuid(value):
         raise ValidationError(_("%s is not a valid id.") % value)
 
 
+class TileArgs(NamedTuple):
+    graph_id: uuid.UUID
+    node_id: uuid.UUID
+    nodegroup_id: uuid.UUID
+    datatype: str
+    value: str
+    language: str
+
+
 class TileNodeValueRule(InclusionRule):
     """
     Rule matching resources with a tile whose node holds a value.
@@ -57,8 +66,16 @@ class TileNodeValueRule(InclusionRule):
         "graphid": "<graph id>",
         "nodeid": "<node id>",
         "value": "<value, always a string>",
-        "language": "<language code, string nodes only; empty for any>"
+        "language": "<language code, string nodes only; empty for any>",
+        "nodegroupid": "<node's nodegroup id>",
+        "datatype": "<node's datatype>"
     }
+
+    nodegroupid and datatype are derived from the node when the rule is
+    validated (never taken from clients), so evaluation needs no node lookup.
+    Matching only reads the stored values. If the node later moves to another
+    nodegroup or changes datatype (e.g. after graph changes), the rule matches
+    nothing until it is edited and saved again.
 
     Matching is exact. List-valued nodes (domain-value-list,
     resource-instance(-list), reference) match when they contain the value.
@@ -69,7 +86,8 @@ class TileNodeValueRule(InclusionRule):
         key="tile_node_value",
         label=gettext_lazy("Resource has Node Value"),
         description=gettext_lazy(
-            "Matches resources with a tile whose node holds a value"
+            "Matches resources with a tile whose node holds a value. "
+            "Re-save the rule after changing the node's graph."
         ),
         icon="pi pi-tag",
         definition_keys=("graphid", "nodeid", "value", "language"),
@@ -81,144 +99,78 @@ class TileNodeValueRule(InclusionRule):
 
     @classmethod
     def get_matching_resources(cls, inclusion_rule):
-        node, value_filter = cls.get_tile_filter(inclusion_rule.definition)
-        tiles = TileModel.objects.filter(
-            value_filter,
-            nodegroup_id=node.nodegroup_id,
-            resourceinstance__graph_id=node.graph_id,
-        )
+        args = cls.get_args(inclusion_rule.definition)
+        tiles = args and cls.get_tiles(args)
+        if tiles is None:
+            return ResourceInstance.objects.none()
         return ResourceInstance.objects.filter(
-            pk__in=tiles.values("resourceinstance_id")
+            pk__in=tiles.filter(resourceinstance__graph_id=args.graph_id).values(
+                "resourceinstance_id"
+            )
         )
 
     @classmethod
     def matches_resource(cls, inclusion_rule, resource):
-        node, value_filter = cls.get_tile_filter(inclusion_rule.definition)
-        if resource.graph_id != node.graph_id:
+        args = cls.get_args(inclusion_rule.definition)
+        if args is None or resource.graph_id != args.graph_id:
             return False
-        return TileModel.objects.filter(
-            value_filter, nodegroup_id=node.nodegroup_id, resourceinstance=resource
-        ).exists()
+        tiles = cls.get_tiles(args)
+        return tiles is not None and tiles.filter(resourceinstance=resource).exists()
 
     @classmethod
     def validate_definition(cls, inclusion_rule):
-        cls.parse_definition(inclusion_rule.definition, validate_value=True)
-
-    @classmethod
-    def get_index_sql(cls, inclusion_rule):
-        # Only the node is needed, so skip the full definition check.
-        try:
-            node = Node.objects.only("pk", "nodegroup_id").get(
-                pk=inclusion_rule.definition.get("nodeid")
-            )
-        except (Node.DoesNotExist, ValidationError):
-            return None
-        # Ids come from the database, so formatting them into SQL is safe.
-        return (
-            f"CREATE INDEX CONCURRENTLY IF NOT EXISTS abac_tile_node_{node.pk.hex}\n"
-            f"    ON tiles USING gin ((tiledata -> '{node.pk}') jsonb_path_ops)\n"
-            f"    WHERE nodegroupid = '{node.nodegroup_id}';"
-        )
-
-    @classmethod
-    def get_tile_filter(cls, definition):
-        """Return the node and a Q matching tiles whose node holds the value."""
-        node, value, language = cls.parse_definition(definition)
-        lookup = f"data__{node.pk}__contains"
-        value_filter = Q()
-        for fragment in cls.get_fragments(node, value, language):
-            value_filter |= Q(**{lookup: fragment})
-        if not value_filter:
-            # A string rule for "any language" with no languages matches nothing.
-            value_filter = Q(pk__in=[])
-        return node, value_filter
-
-    @staticmethod
-    def get_fragments(node, value, language):
-        """JSON fragments; a tile matches if its node value contains any of them."""
-        match node.datatype:
-            case "string":
-                codes = (
-                    [language]
-                    if language
-                    else Language.objects.values_list("code", flat=True)
-                )
-                return [{code: {"value": value}} for code in codes]
-            case "number":
-                number = Decimal(value)
-                return [
-                    int(number) if number == number.to_integral() else float(number)
-                ]
-            case "boolean":
-                return [value == "true"]
-            case "domain-value-list":
-                return [[value]]
-            case "resource-instance" | "resource-instance-list":
-                return [[{"resourceId": value}]]
-            case "reference":
-                return [[{"labels": [{"list_item_id": value}]}]]
-            case _:
-                return [value]
-
-    @classmethod
-    def parse_definition(cls, definition, validate_value=False):
+        """Validate the rule and store its normalized and server-derived values."""
+        definition = inclusion_rule.definition
         graphid = definition.get("graphid")
         nodeid = definition.get("nodeid")
         value = definition.get("value")
-        language = definition.get("language") or ""
         if not graphid or not nodeid or value in (None, ""):
             raise ValidationError(
                 _(
                     "Tile node value rules require a 'graphid', a 'nodeid' and a 'value'."
                 )
             )
+        graph_id = parse_uuid(graphid)
+        node_id = parse_uuid(nodeid)
         try:
-            # Draft graphs (source_identifier set) are replaced when published.
-            graph = GraphModel.objects.get(
-                pk=graphid, isresource=True, source_identifier=None
-            )
-        except (GraphModel.DoesNotExist, ValidationError):
-            raise ValidationError(_("%s is not the id of a resource model.") % graphid)
-        try:
-            node = Node.objects.get(pk=nodeid, graph=graph)
-        except (Node.DoesNotExist, ValidationError):
+            node = Node.objects.get(pk=node_id)
+        except Node.DoesNotExist:
+            node = None
+        if node is None or node.graph_id != graph_id:
             raise ValidationError(
                 _("%(nodeid)s is not the id of a node of graph %(graphid)s.")
                 % {"nodeid": nodeid, "graphid": graphid}
             )
-        if node.datatype not in get_supported_datatypes():
+        datatype = node.datatype
+        value = str(value)
+        language = definition.get("language") or ""
+        if datatype not in get_supported_datatypes():
             raise ValidationError(
-                _("Nodes of datatype %s are not supported.") % node.datatype
+                _("Nodes of datatype %s are not supported.") % datatype
             )
-        if language and node.datatype != "string":
+        if language and datatype != "string":
             raise ValidationError(_("Only string nodes take a language."))
-        if node.datatype in UUID_DATATYPES:
+        if datatype in UUID_DATATYPES:
             value = str(parse_uuid(value))
-        elif node.datatype == "number":
+        elif datatype == "number":
             try:
                 number = Decimal(value)
                 if not number.is_finite():
                     raise InvalidOperation
             except InvalidOperation:
                 raise ValidationError(_("%s is not a number.") % value)
-            # Non-integers are matched as floats; reject any that would round.
-            if (
-                number != number.to_integral()
-                and Decimal(repr(float(number))) != number
-            ):
-                raise ValidationError(
-                    _("%s has more precision than can be matched.") % value
-                )
-        elif node.datatype == "boolean" and value not in ("true", "false"):
+            if number == number.to_integral():
+                value = str(int(number))
+            else:
+                # Non-integers are matched as floats; reject any that would round.
+                if Decimal(repr(float(number))) != number:
+                    raise ValidationError(
+                        _("%s has more precision than can be matched.") % value
+                    )
+                value = repr(float(number))
+        elif datatype == "boolean" and value not in ("true", "false"):
             raise ValidationError(_("A boolean value must be 'true' or 'false'."))
-        if validate_value:
-            cls.validate_value(node, value, language)
-        return node, value, language
-
-    @staticmethod
-    def validate_value(node, value, language):
-        """Checks that need the database; run when a rule is saved."""
-        match node.datatype:
+        match datatype:
             case "string":
                 if language and not Language.objects.filter(code=language).exists():
                     raise ValidationError(_("%s is not a language.") % language)
@@ -237,6 +189,91 @@ class TileNodeValueRule(InclusionRule):
                     raise ValidationError(
                         _("%s is not an item of this node's controlled list.") % value
                     )
+        definition.update(
+            graphid=str(graph_id),
+            nodeid=str(node_id),
+            nodegroupid=str(node.nodegroup_id),
+            datatype=datatype,
+            value=value,
+        )
+        if "language" in definition:
+            definition["language"] = language
+
+    @classmethod
+    def get_index_sql(cls, inclusion_rule):
+        args = cls.get_args(inclusion_rule.definition)
+        if args is None:
+            return None
+        # The ids are parsed UUIDs, so formatting them into SQL is safe.
+        return (
+            f"CREATE INDEX CONCURRENTLY IF NOT EXISTS abac_tile_node_{args.node_id.hex}\n"
+            f"    ON tiles USING gin ((tiledata -> '{args.node_id}') jsonb_path_ops)\n"
+            f"    WHERE nodegroupid = '{args.nodegroup_id}';"
+        )
+
+    @staticmethod
+    def get_args(definition):
+        """
+        Read the values validate_definition stored, without validating them.
+        None if they're missing or malformed, so the rule matches nothing.
+        """
+        try:
+            return TileArgs(
+                uuid.UUID(str(definition["graphid"])),
+                uuid.UUID(str(definition["nodeid"])),
+                uuid.UUID(str(definition["nodegroupid"])),
+                definition["datatype"],
+                definition["value"],
+                definition.get("language") or "",
+            )
+        except (KeyError, ValueError, TypeError):
+            return None
+
+    @classmethod
+    def get_tiles(cls, args):
+        """Return the tiles whose node holds the value, or None if it's malformed."""
+        lookup = f"data__{args.node_id}__contains"
+        value_filter = Q()
+        try:
+            for fragment in cls.get_fragments(args):
+                value_filter |= Q(**{lookup: fragment})
+        except (KeyError, ValueError, TypeError):
+            return None
+        if not value_filter:
+            # A string rule for "any language" with no languages matches nothing.
+            value_filter = Q(pk__in=[])
+        return TileModel.objects.filter(value_filter, nodegroup_id=args.nodegroup_id)
+
+    @staticmethod
+    def get_fragments(args):
+        """JSON fragments; a tile matches if its node value contains any of them."""
+        value = args.value
+        match args.datatype:
+            case "string":
+                codes = (
+                    [args.language]
+                    if args.language
+                    else Language.objects.values_list("code", flat=True)
+                )
+                return [{code: {"value": value}} for code in codes]
+            case "number":
+                # Stored in canonical form: an integer, or a float.
+                try:
+                    return [int(value)]
+                except ValueError:
+                    return [float(value)]
+            case "boolean":
+                return [{"true": True, "false": False}[value]]
+            case "domain-value-list":
+                return [[value]]
+            case "resource-instance" | "resource-instance-list":
+                return [[{"resourceId": value}]]
+            case "reference":
+                return [[{"labels": [{"list_item_id": value}]}]]
+            case "non-localized-string" | "date" | "domain-value":
+                return [value]
+            case _:
+                raise ValueError(args.datatype)
 
     class Meta:
         proxy = True
