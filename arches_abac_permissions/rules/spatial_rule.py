@@ -13,10 +13,10 @@ from django.utils.translation import gettext_lazy
 
 from arches.app.models.models import (
     GeoJSONGeometry,
+    Node,
     ResourceInstance,
 )
 from arches_abac_permissions.models import InclusionRule
-from arches_abac_permissions.rules.utils import get_resource_node
 from arches_abac_permissions.rule_types import RuleType
 
 GEOMETRY_DATATYPE = "geojson-feature-collection"
@@ -91,7 +91,7 @@ class SpatialRule(InclusionRule):
 
     @classmethod
     def get_matching_resources(cls, inclusion_rule):
-        args = cls.read_args(inclusion_rule.definition)
+        args = cls.get_args(inclusion_rule.definition)
         if args is None:
             return ResourceInstance.objects.none()
         _graph_id, node_id, area, operator = args
@@ -103,7 +103,7 @@ class SpatialRule(InclusionRule):
 
     @classmethod
     def matches_resource(cls, inclusion_rule, resource):
-        args = cls.read_args(inclusion_rule.definition)
+        args = cls.get_args(inclusion_rule.definition)
         if args is None or resource.graph_id != args[0]:
             return False
         _graph_id, node_id, area, operator = args
@@ -145,55 +145,6 @@ class SpatialRule(InclusionRule):
     def validate_definition(cls, inclusion_rule):
         """Validate the rule and store its normalized values, which matching reads."""
         definition = inclusion_rule.definition
-        node, _area, operator = cls.parse_definition(definition)
-        definition.update(
-            graphid=str(node.graph_id),
-            nodeid=str(node.pk),
-            operator=operator,
-            geometry=strip_geometry(definition["geometry"]),
-        )
-        if definition.get("buffer") is not None:
-            definition["buffer"] = validate_buffer(definition["buffer"])
-
-    @classmethod
-    def get_index_sql(cls, inclusion_rule):
-        definition = inclusion_rule.definition
-        node = get_resource_node(definition.get("graphid"), definition.get("nodeid"))
-        if node.datatype != GEOMETRY_DATATYPE:
-            raise ValidationError(_("The node must be a geometry node."))
-        # Ids come from the database, so formatting them into SQL is safe.
-        return (
-            f"CREATE INDEX CONCURRENTLY IF NOT EXISTS abac_geom_node_{node.pk.hex}\n"
-            f"    ON geojson_geometries USING gist (geom)\n"
-            f"    WHERE nodeid = '{node.pk}';"
-        )
-
-    @classmethod
-    def read_args(cls, definition):
-        """
-        Read the values validate_definition stored, without validating them.
-        None if they're missing or malformed, so the rule matches nothing.
-        """
-        try:
-            operator = definition["operator"]
-            if operator not in OPERATORS:
-                raise ValueError(operator)
-            area = build_area(
-                json.dumps(strip_geometry(definition["geometry"]), sort_keys=True),
-                float(definition.get("buffer") or 0),
-            )
-            return (
-                uuid.UUID(str(definition["graphid"])),
-                uuid.UUID(str(definition["nodeid"])),
-                area,
-                operator,
-            )
-        except (KeyError, ValueError, TypeError, GEOSException, GDALException):
-            return None
-
-    @classmethod
-    def get_args(cls, definition):
-        """Validate the definition without database access; return its parsed values."""
         graphid = definition.get("graphid")
         nodeid = definition.get("nodeid")
         geometry = definition.get("geometry")
@@ -217,21 +168,6 @@ class SpatialRule(InclusionRule):
                 _("%(nodeid)s is not the id of a node of graph %(graphid)s.")
                 % {"nodeid": nodeid, "graphid": graphid}
             )
-        area = cls.parse_geometry(geometry, definition.get("buffer"))
-        return graph_id, node_id, area, operator
-
-    @classmethod
-    def parse_definition(cls, definition):
-        """Return the DB-validated geometry node, the area and the operator."""
-        graph_id, node_id, area, operator = cls.get_args(definition)
-        node = get_resource_node(graph_id, node_id)
-        if node.datatype != GEOMETRY_DATATYPE:
-            raise ValidationError(_("The node must be a geometry node."))
-        return node, area, operator
-
-    @staticmethod
-    def parse_geometry(geometry, buffer=None):
-        """Return the area for a geometry and optional buffer in meters."""
         if not isinstance(geometry, dict):
             raise ValidationError(_("The area must be a GeoJSON geometry."))
         geometry_type = geometry.get("type")
@@ -248,16 +184,70 @@ class SpatialRule(InclusionRule):
             raise ValidationError(
                 _("The area must be a Polygon, Point, LineString or a collection.")
             )
-        buffer = validate_buffer(buffer)
+        buffer = validate_buffer(definition.get("buffer"))
         # Only type, coordinates and geometries are read, so a "crs" member
         # can't reinterpret the coordinates.
+        geometry = strip_geometry(geometry)
         try:
-            canonical = json.dumps(strip_geometry(geometry), sort_keys=True)
+            canonical = json.dumps(geometry, sort_keys=True)
         except (ValueError, TypeError):
             raise ValidationError(_("The area is not valid GeoJSON."))
         parse_area(canonical, buffer)
-        # Copied so callers can't change the cached area.
-        return build_area(canonical, buffer).clone()
+        try:
+            node = Node.objects.get(pk=node_id)
+        except Node.DoesNotExist:
+            node = None
+        if node is None or node.graph_id != graph_id:
+            raise ValidationError(
+                _("%(nodeid)s is not the id of a node of graph %(graphid)s.")
+                % {"nodeid": nodeid, "graphid": graphid}
+            )
+        if node.datatype != GEOMETRY_DATATYPE:
+            raise ValidationError(_("The node must be a geometry node."))
+        definition.update(
+            graphid=str(graph_id),
+            nodeid=str(node_id),
+            operator=operator,
+            geometry=geometry,
+        )
+        if definition.get("buffer") is not None:
+            definition["buffer"] = buffer
+
+    @classmethod
+    def get_index_sql(cls, inclusion_rule):
+        args = cls.get_args(inclusion_rule.definition)
+        if args is None:
+            return None
+        node_id = args[1]
+        # The id is a parsed UUID, so formatting it into SQL is safe.
+        return (
+            f"CREATE INDEX CONCURRENTLY IF NOT EXISTS abac_geom_node_{node_id.hex}\n"
+            f"    ON geojson_geometries USING gist (geom)\n"
+            f"    WHERE nodeid = '{node_id}';"
+        )
+
+    @classmethod
+    def get_args(cls, definition):
+        """
+        Read the values validate_definition stored, without validating them.
+        None if they're missing or malformed, so the rule matches nothing.
+        """
+        try:
+            operator = definition["operator"]
+            if operator not in OPERATORS:
+                raise ValueError(operator)
+            area = build_area(
+                json.dumps(strip_geometry(definition["geometry"]), sort_keys=True),
+                float(definition.get("buffer") or 0),
+            )
+            return (
+                uuid.UUID(str(definition["graphid"])),
+                uuid.UUID(str(definition["nodeid"])),
+                area,
+                operator,
+            )
+        except (KeyError, ValueError, TypeError, GEOSException, GDALException):
+            return None
 
     class Meta:
         proxy = True

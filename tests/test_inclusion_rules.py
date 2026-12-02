@@ -198,6 +198,7 @@ class LifecycleStateRuleTests(LifecycleTestCase):
                 rule.definition = definition
                 self.assertFalse(rule.matches_resource(self.matching))
                 self.assertEqual(list(rule.get_matching_resources()), [])
+                self.assertIs(rule.get_search_rule_url(), False)
 
     def test_invalid_definitions(self):
         graphid = str(self.graph.pk)

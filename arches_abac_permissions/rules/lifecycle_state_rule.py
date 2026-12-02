@@ -36,7 +36,10 @@ class LifecycleStateRule(InclusionRule):
 
     @classmethod
     def get_search_rule_url(cls, inclusion_rule):
-        graph_id, state_id = cls.require_ids(inclusion_rule.definition)
+        ids = cls.get_args(inclusion_rule.definition)
+        if ids is None:
+            return False
+        graph_id, state_id = ids
         filters = {
             "resource-type-filter": [{"graphid": str(graph_id), "inverted": False}],
             "lifecycle-state-filter": [{"id": str(state_id), "inverted": False}],
@@ -48,7 +51,7 @@ class LifecycleStateRule(InclusionRule):
 
     @classmethod
     def get_matching_resources(cls, inclusion_rule):
-        ids = cls.get_ids(inclusion_rule.definition)
+        ids = cls.get_args(inclusion_rule.definition)
         if ids is None:
             return ResourceInstance.objects.none()
         graph_id, state_id = ids
@@ -58,7 +61,7 @@ class LifecycleStateRule(InclusionRule):
 
     @classmethod
     def matches_resource(cls, inclusion_rule, resource):
-        ids = cls.get_ids(inclusion_rule.definition)
+        ids = cls.get_args(inclusion_rule.definition)
         return ids is not None and ids == (
             resource.graph_id,
             resource.resource_instance_lifecycle_state_id,
@@ -66,7 +69,15 @@ class LifecycleStateRule(InclusionRule):
 
     @classmethod
     def validate_definition(cls, inclusion_rule):
-        graph_id, state_id = cls.require_ids(inclusion_rule.definition)
+        ids = cls.get_args(inclusion_rule.definition)
+        if ids is None:
+            raise ValidationError(
+                gettext_lazy(
+                    "Lifecycle state rules require a 'graphid' and a "
+                    "'lifecycle_state_id'."
+                )
+            )
+        graph_id, state_id = ids
         try:
             graph = GraphModel.objects.get(pk=graph_id, isresource=True)
         except GraphModel.DoesNotExist:
@@ -94,8 +105,8 @@ class LifecycleStateRule(InclusionRule):
         )
 
     @staticmethod
-    def get_ids(definition):
-        """Return the graph and state UUIDs without touching the database."""
+    def get_args(definition):
+        """Return the graph and state UUIDs, or None if missing or malformed."""
         try:
             return (
                 uuid.UUID(str(definition["graphid"])),
@@ -103,18 +114,6 @@ class LifecycleStateRule(InclusionRule):
             )
         except (KeyError, ValueError):
             return None
-
-    @classmethod
-    def require_ids(cls, definition):
-        ids = cls.get_ids(definition)
-        if ids is None:
-            raise ValidationError(
-                gettext_lazy(
-                    "Lifecycle state rules require a 'graphid' and a "
-                    "'lifecycle_state_id'."
-                )
-            )
-        return ids
 
     class Meta:
         proxy = True

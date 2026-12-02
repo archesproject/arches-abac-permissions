@@ -7,7 +7,6 @@ from django.urls import reverse
 
 from arches.app.models.models import (
     GeoJSONGeometry,
-    GraphModel,
     MapLayer,
     MapSource,
     Node,
@@ -214,33 +213,6 @@ class SpatialRuleTests(SpatialTestCase):
         rule.matches_resource(self.outside)
         self.assertEqual(build_area.cache_info().misses, 1)
 
-    def test_draft_graph_rejected(self):
-        draft = GraphModel.objects.create(
-            name="Draft",
-            slug="test_graph_draft",
-            isresource=True,
-            source_identifier=self.graph,
-        )
-        node = Node.objects.create(
-            name="draft",
-            alias="draft",
-            datatype="geojson-feature-collection",
-            graph=draft,
-            nodegroup=NodeGroup.objects.create(),
-            istopnode=False,
-        )
-        rule = make_rule(
-            modulename="spatial_rule.py",
-            classname="SpatialRule",
-            definition={
-                "graphid": str(draft.pk),
-                "nodeid": str(node.pk),
-                "geometry": SQUARE,
-            },
-        )
-        with self.assertRaises(ValidationError):
-            rule.clean()
-
     def test_crs_member_is_ignored(self):
         rule = self.make_spatial_rule(
             validate=True,
@@ -319,7 +291,7 @@ class SpatialRuleTests(SpatialTestCase):
                     rule.clean()
 
     def test_index_sql(self):
-        sql = self.make_spatial_rule().get_index_sql_for_rule()
+        sql = self.make_spatial_rule(validate=True).get_index_sql_for_rule()
         node = self.geometry_node
         self.assertIn(f"abac_geom_node_{node.pk.hex}", sql)
         self.assertIn("ON geojson_geometries USING gist (geom)", sql)
@@ -557,8 +529,8 @@ class BufferedSpatialRuleTests(SpatialTestCase):
         small.matches_resource(self.near_point)
         self.assertEqual(build_area.cache_info().misses, 2)
         self.assertGreater(
-            SpatialRule.parse_definition(large.definition)[1].area,
-            SpatialRule.parse_definition(small.definition)[1].area,
+            SpatialRule.get_args(large.definition)[2].area,
+            SpatialRule.get_args(small.definition)[2].area,
         )
 
     def test_clean_definition_strips_extra_members(self):

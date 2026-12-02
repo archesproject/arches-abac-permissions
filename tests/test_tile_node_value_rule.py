@@ -7,7 +7,6 @@ from django.core.exceptions import ValidationError
 from django.urls import reverse
 
 from arches.app.models.models import (
-    GraphModel,
     Language,
     Node,
     NodeGroup,
@@ -191,29 +190,6 @@ class TileNodeValueRuleTests(TileNodeValueTestCase):
         for value in ("5.0", "9007199254740993", "0.1"):
             with self.subTest(value=value):
                 self.make_value_rule("number", value).clean()
-
-    def test_draft_graph_rejected(self):
-        draft = GraphModel.objects.create(
-            name="Draft",
-            slug="test_graph_draft",
-            isresource=True,
-            source_identifier=self.graph,
-        )
-        node = Node.objects.create(
-            name="draft",
-            alias="draft",
-            datatype="number",
-            graph=draft,
-            nodegroup=NodeGroup.objects.create(),
-            istopnode=False,
-        )
-        rule = make_rule(
-            modulename="tile_node_value_rule.py",
-            classname="TileNodeValueRule",
-            definition={"graphid": str(draft.pk), "nodeid": str(node.pk), "value": "5"},
-        )
-        with self.assertRaises(ValidationError):
-            rule.clean()
 
     def test_validation_stores_server_derived_keys(self):
         node = self.nodes["resource-instance"]
