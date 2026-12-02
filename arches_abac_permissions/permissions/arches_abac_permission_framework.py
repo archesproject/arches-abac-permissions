@@ -111,10 +111,10 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
                 perms |= codenames
         return perms
 
-    def get_abac_rule_matches(self, user: User, permission: str):
+    def get_granted_rules(self, user: User, permission: str):
         """
-        Return one queryset per inclusion rule, of the resource instances it
-        matches, for the rules that grant ``user``'s groups ``permission``.
+        Return the active inclusion rules that grant ``permission`` (a
+        codename, optionally prefixed "app_label.") to any of ``user``'s groups.
         """
         from arches_abac_permissions.models import InclusionRule
 
@@ -128,9 +128,15 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
             grant_filter &= Q(
                 group_permissions__permissions__content_type__app_label=app_label
             )
+        return InclusionRule.objects.filter(grant_filter).distinct()
 
+    def get_abac_rule_matches(self, user: User, permission: str):
+        """
+        Return one queryset per inclusion rule, of the resource instances it
+        matches, for the rules that grant ``user``'s groups ``permission``.
+        """
         rule_matches = []
-        for rule in InclusionRule.objects.filter(grant_filter).distinct():
+        for rule in self.get_granted_rules(user, permission):
             matching = self.evaluate_rule(
                 rule, lambda r: r.get_matching_resources(), default=None
             )
@@ -141,8 +147,7 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
     def get_abac_resources(self, user: User, permission: str):
         """
         Return the resource instances on which ``user`` is granted
-        ``permission`` (a codename, optionally prefixed "app_label.") by the
-        inclusion rules assigned to its groups.
+        ``permission`` by the inclusion rules assigned to its groups.
         """
         matches = Q()
         for matching in self.get_abac_rule_matches(user, permission):
