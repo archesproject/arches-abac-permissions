@@ -104,9 +104,11 @@ class SpatialRule(InclusionRule):
     @classmethod
     def matches_resource(cls, inclusion_rule, resource):
         args = cls.get_args(inclusion_rule.definition)
-        if args is None or resource.graph_id != args[0]:
+        if args is None:
             return False
-        _graph_id, node_id, area, operator = args
+        graph_id, node_id, area, operator = args
+        if resource.graph_id != graph_id:
+            return False
         return (
             cls.matching_geometries(node_id, area, operator)
             .filter(resourceinstance=resource)
