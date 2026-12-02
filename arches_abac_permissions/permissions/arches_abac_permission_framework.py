@@ -162,6 +162,8 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
         permission: str = "models.view_resourceinstance",
     ):
         permitted = super().get_permitted_resourceinstance_ids(user, permission)
+        if user.is_superuser:
+            return permitted
         rule_matches = [
             matching.values("resourceinstanceid")
             for matching in self.get_abac_rule_matches(user, permission)

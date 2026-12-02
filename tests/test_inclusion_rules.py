@@ -368,6 +368,17 @@ class AbacRuleEvaluationTests(LifecycleTestCase):
             set(filtered), {self.matching, self.also_matching, self.non_matching}
         )
 
+    def test_get_permitted_resourceinstance_ids_superuser_gets_every_resource_once(
+        self,
+    ):
+        superuser = User.objects.create(username="rules superuser", is_superuser=True)
+        superuser.groups.add(self.group)
+        permitted = self.framework.get_permitted_resourceinstance_ids(superuser)
+        self.assertCountEqual(
+            [row["resourceinstanceid"] for row in permitted],
+            ResourceInstance.objects.values_list("pk", flat=True),
+        )
+
     def test_filter_resource_queryset_ignores_unevaluated_rules(self):
         self.grant(
             make_rule(modulename="search_rule.py", classname="SearchRule"),
