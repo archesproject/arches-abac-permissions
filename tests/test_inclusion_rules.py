@@ -18,6 +18,7 @@ from arches.app.models.models import (
 from arches.app.permissions.arches_default_deny import (
     settings as default_deny_settings,
 )
+from arches.app.search.search_engine_factory import SearchEngineInstance
 from arches_abac_permissions.models import InclusionRule, InclusionRuleGroupPermission
 from arches_abac_permissions.permissions.arches_abac_permission_framework import (
     ArchesAbacPermissionFramework,
@@ -368,6 +369,17 @@ class AbacRuleEvaluationTests(LifecycleTestCase):
             set(filtered), {self.matching, self.also_matching, self.non_matching}
         )
 
+    def test_get_permitted_resourceinstance_ids_superuser_gets_every_resource_once(
+        self,
+    ):
+        superuser = User.objects.create(username="rules superuser", is_superuser=True)
+        superuser.groups.add(self.group)
+        permitted = self.framework.get_permitted_resourceinstance_ids(superuser)
+        self.assertCountEqual(
+            [row["resourceinstanceid"] for row in permitted],
+            ResourceInstance.objects.values_list("pk", flat=True),
+        )
+
     def test_filter_resource_queryset_ignores_unevaluated_rules(self):
         self.grant(
             make_rule(modulename="search_rule.py", classname="SearchRule"),
@@ -435,6 +447,16 @@ class AbacRuleEvaluationTests(LifecycleTestCase):
             self.filtered_instance_ids(user=superuser, resources=requested),
             set(requested),
         )
+
+    def test_get_filtered_instances_adds_rule_matches_to_elasticsearch_results(self):
+        with mock.patch.object(default_deny_settings, "ELASTICSEARCH_ENABLED", True):
+            is_exclusive, instances = self.framework.get_filtered_instances(
+                self.user,
+                search_engine=SearchEngineInstance,
+                resources=[str(self.matching.pk), str(self.non_matching.pk)],
+            )
+        self.assertTrue(is_exclusive)
+        self.assertEqual(instances, [str(self.matching.pk)])
 
     framework_logger = (
         "arches_abac_permissions.permissions.arches_abac_permission_framework"

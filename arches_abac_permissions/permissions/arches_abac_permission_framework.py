@@ -22,6 +22,7 @@ from django.db import DatabaseError
 from django.db.models import Q
 
 from arches.app.models.models import ResourceInstance
+from arches.app.models.system_settings import settings
 from arches.app.permissions.arches_default_deny import (
     ArchesDefaultDenyPermissionFramework,
 )
@@ -41,8 +42,9 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
     instance the rule matches. They are added in ``get_perms``, which drives
     the single-resource checks (``user_can_read_resource``,
     ``user_can_edit_resource``, ``user_can_delete_resource``,
-    ``has_group_perm``), in ``filter_resource_queryset``, which drives
-    SQL-based search such as arches-search, and in ``get_filtered_instances``
+    ``has_group_perm``), in ``get_permitted_resourceinstance_ids``, which drives
+    ``filter_resource_queryset`` and so SQL-based search such as arches-search,
+    and in ``get_filtered_instances``
     (read access only), which drives map tiles, related resources and the geo
     and resource listing APIs. Elasticsearch results are not yet filtered by
     rules.
@@ -109,11 +111,10 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
                 perms |= codenames
         return perms
 
-    def get_abac_resources(self, user: User, permission: str):
+    def get_granted_rules(self, user: User, permission: str):
         """
-        Return the resource instances on which ``user`` is granted
-        ``permission`` (a codename, optionally prefixed "app_label.") by the
-        inclusion rules assigned to its groups.
+        Return the active inclusion rules that grant ``permission`` (a
+        codename, optionally prefixed "app_label.") to any of ``user``'s groups.
         """
         from arches_abac_permissions.models import InclusionRule
 
@@ -127,42 +128,49 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
             grant_filter &= Q(
                 group_permissions__permissions__content_type__app_label=app_label
             )
+        return InclusionRule.objects.filter(grant_filter).distinct()
 
-        matches = Q()
-        for rule in InclusionRule.objects.filter(grant_filter).distinct():
+    def get_abac_rule_matches(self, user: User, permission: str):
+        """
+        Return one queryset per inclusion rule, of the resource instances it
+        matches, for the rules that grant ``user``'s groups ``permission``.
+        """
+        rule_matches = []
+        for rule in self.get_granted_rules(user, permission):
             matching = self.evaluate_rule(
                 rule, lambda r: r.get_matching_resources(), default=None
             )
             if matching is not None:
-                matches |= Q(pk__in=matching.values("pk"))
+                rule_matches.append(matching)
+        return rule_matches
+
+    def get_abac_resources(self, user: User, permission: str):
+        """
+        Return the resource instances on which ``user`` is granted
+        ``permission`` by the inclusion rules assigned to its groups.
+        """
+        matches = Q()
+        for matching in self.get_abac_rule_matches(user, permission):
+            matches |= Q(pk__in=matching.values("pk"))
         if not matches:
             return ResourceInstance.objects.none()
         return ResourceInstance.objects.filter(matches)
 
-    def filter_resource_queryset(
+    def get_permitted_resourceinstance_ids(
         self,
         user: User,
-        queryset,
-        resourceinstance_field: str = "resourceinstanceid",
         permission: str = "models.view_resourceinstance",
     ):
+        permitted = super().get_permitted_resourceinstance_ids(user, permission)
         if user.is_superuser:
-            return queryset
-
-        candidates = ResourceInstance.objects.filter(
-            resourceinstanceid__in=queryset.values_list(
-                resourceinstance_field, flat=True
-            )
-        )
-        permitted = super().filter_resource_queryset(
-            user, candidates, permission=permission
-        )
-        abac_permitted = self.get_abac_resources(user, permission)
-
-        return queryset.filter(
-            Q(**{f"{resourceinstance_field}__in": permitted.values("pk")})
-            | Q(**{f"{resourceinstance_field}__in": abac_permitted.values("pk")})
-        )
+            return permitted
+        rule_matches = [
+            matching.values("resourceinstanceid")
+            for matching in self.get_abac_rule_matches(user, permission)
+        ]
+        if not rule_matches:
+            return permitted
+        return permitted.union(*rule_matches, all=True)
 
     def get_filtered_instances(
         self,
@@ -175,11 +183,13 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
         Return (is_exclusive, resource ids) as the default-deny framework does,
         adding the resources that inclusion rules let ``user`` read. When
         ``resources`` is given, only rule matches among them are added.
+        Without Elasticsearch, the default-deny database fallback already
+        includes them through ``get_permitted_resourceinstance_ids``.
         """
         is_exclusive, instances = super().get_filtered_instances(
             user, search_engine, allresources, resources
         )
-        if user.is_superuser or not is_exclusive:
+        if user.is_superuser or not is_exclusive or not settings.ELASTICSEARCH_ENABLED:
             return is_exclusive, instances
 
         abac_permitted = self.get_abac_resources(user, "models.view_resourceinstance")
