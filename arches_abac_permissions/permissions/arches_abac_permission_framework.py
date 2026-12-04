@@ -170,7 +170,7 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
         ]
         if not rule_matches:
             return permitted
-        return permitted.union(*rule_matches, all=True)
+        return permitted.union(*rule_matches, all=False)
 
     def get_filtered_instances(
         self,
