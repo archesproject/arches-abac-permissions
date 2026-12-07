@@ -94,11 +94,17 @@ class SearchRule(InclusionRule):
                     "run as any one user."
                 )
             )
-        if any(
-            isinstance(value, str) and not value.strip()
-            for value in _values(query, "value")
-        ):
-            raise ValidationError(_("A search rule's query can't have an empty value."))
+        for operands in _values(query, "operands"):
+            for operand in operands:
+                texts = [
+                    value
+                    for value in _values(operand, "value")
+                    if isinstance(value, str)
+                ]
+                if texts and all(not text.strip() for text in texts):
+                    raise ValidationError(
+                        _("A search rule's query can't have an empty value.")
+                    )
         if not ARCHES_SEARCH_INSTALLED:
             raise ValidationError(_("Search rules require arches-search."))
 

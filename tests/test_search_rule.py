@@ -269,6 +269,15 @@ class SearchRuleTests(LifecycleTestCase):
             "unclosed area": {"advanced_search_query": unclosed_area_query()},
             "empty value": {"advanced_search_query": name_query("")},
             "blank value": {"advanced_search_query": name_query("  ")},
+            "blank in every language": {
+                "advanced_search_query": with_operand_value(
+                    name_query("x"),
+                    {
+                        "en": {"value": "", "direction": "ltr"},
+                        "cy": {"value": " ", "direction": "ltr"},
+                    },
+                )
+            },
         }
         for label, definition in cases.items():
             with self.subTest(label):
@@ -276,6 +285,18 @@ class SearchRuleTests(LifecycleTestCase):
                 with self.assertRaises(ValidationError) as cm:
                     rule.clean()
                 self.assertIn("definition", cm.exception.message_dict)
+
+    def test_a_value_blank_in_other_languages_is_kept(self):
+        query = with_operand_value(
+            name_query("Belfast"),
+            {
+                "en": {"value": "Belfast", "direction": "ltr"},
+                "cy": {"value": "", "direction": "ltr"},
+            },
+        )
+        rule = self.make_search_rule({"advanced_search_query": query})
+        rule.clean()
+        self.assertEqual(set(rule.get_matching_resources()), self.belfast)
 
     def test_clauses_in_nested_groups_count(self):
         query = {**name_query("x"), "clauses": [], "groups": [name_query("Belfast")]}
