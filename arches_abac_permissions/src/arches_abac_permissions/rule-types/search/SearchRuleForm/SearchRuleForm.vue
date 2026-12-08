@@ -237,16 +237,16 @@ function onQueryInput(text: string | undefined): void {
             "
             @update:model-value="onQueryInput"
         />
+        <!-- Always present: screen readers miss a polite region that is added with its text. -->
         <p
-            v-if="queryError"
             :id="QUERY_ERROR_ID"
             class="query-error"
-            role="alert"
+            aria-live="polite"
         >
             {{ queryError }}
         </p>
         <p
-            v-else-if="definition.advanced_search_query?.graph_slug"
+            v-if="!queryError && definition.advanced_search_query?.graph_slug"
             class="query-help"
         >
             {{

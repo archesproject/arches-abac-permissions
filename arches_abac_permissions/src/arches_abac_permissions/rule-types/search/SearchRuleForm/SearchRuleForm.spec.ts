@@ -214,7 +214,7 @@ describe("SearchRuleForm", () => {
         expect(lastDefinition(wrapper)).toEqual({
             advanced_search_query: QUERY,
         });
-        expect(wrapper.find("[role='alert']").exists()).toBe(false);
+        expect(wrapper.find("#abac-search-query-error").text()).toBe("");
     });
 
     it("reports text that isn't a JSON object and keeps it", async () => {
@@ -222,7 +222,7 @@ describe("SearchRuleForm", () => {
             const wrapper = mountForm({ advanced_search_query: QUERY });
             await wrapper.find("#abac-search-query").setValue(text);
             expect(lastDefinition(wrapper)).toEqual({});
-            expect(wrapper.find("[role='alert']").text()).toContain(
+            expect(wrapper.find("#abac-search-query-error").text()).toContain(
                 "Paste the query as JSON",
             );
             expect(textarea(wrapper).value).toBe(text);
@@ -237,7 +237,7 @@ describe("SearchRuleForm", () => {
                 '{"graph_slug": "monument", "clauses": [], "groups": []}',
             );
         expect(lastDefinition(wrapper)).toEqual({});
-        expect(wrapper.find("[role='alert']").text()).toContain(
+        expect(wrapper.find("#abac-search-query-error").text()).toContain(
             "at least one clause",
         );
     });
@@ -246,7 +246,7 @@ describe("SearchRuleForm", () => {
         const wrapper = mountForm({ advanced_search_query: QUERY });
         await wrapper.find("#abac-search-query").setValue("  ");
         expect(lastDefinition(wrapper)).toEqual({});
-        expect(wrapper.find("[role='alert']").exists()).toBe(false);
+        expect(wrapper.find("#abac-search-query-error").text()).toBe("");
     });
 
     it("reloads the text when another rule is selected", async () => {
@@ -257,6 +257,6 @@ describe("SearchRuleForm", () => {
             modelValue: { advanced_search_query: other },
         });
         expect(JSON.parse(textarea(wrapper).value)).toEqual(other);
-        expect(wrapper.find("[role='alert']").exists()).toBe(false);
+        expect(wrapper.find("#abac-search-query-error").text()).toBe("");
     });
 });
