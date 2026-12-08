@@ -67,7 +67,18 @@ class SearchRule(InclusionRule):
 
     @classmethod
     def compile(cls, inclusion_rule):
-        """The lazy queryset the rule's query matches. Raises ValidationError if invalid."""
+        """The lazy queryset the rule's query matches. Raises ValidationError if it can't be built."""
+        if not ARCHES_SEARCH_INSTALLED:
+            raise ValidationError(_("Search rules require arches-search."))
+        query = inclusion_rule.definition["advanced_search_query"]
+        try:
+            with translation.override(settings.LANGUAGE_CODE):
+                return AdvancedSearchQueryCompiler(query, user=None).compile()
+        except (ValueError, NotImplementedError, ObjectDoesNotExist) as error:
+            raise ValidationError(str(error))
+
+    @classmethod
+    def validate_definition(cls, inclusion_rule):
         definition = inclusion_rule.definition
         if (
             not isinstance(definition, dict)
@@ -80,13 +91,10 @@ class SearchRule(InclusionRule):
                 )
             )
         query = definition["advanced_search_query"]
-        # An AND query with no clauses compiles to no filter, matching the whole graph.
         if not _has_clause(query):
             raise ValidationError(
                 _("A search rule's query must have at least one clause.")
             )
-        # With no user, arches-search treats "is not me" as unconstrained, so a rule
-        # using it would match every resource of the graph.
         if CURRENT_USER_OPERATORS.intersection(_values(query, "operator")):
             raise ValidationError(
                 _(
@@ -99,7 +107,6 @@ class SearchRule(InclusionRule):
                 values = _values(operand, "value")
                 texts = [value for value in values if isinstance(value, str)]
                 blank_text = bool(texts) and all(not text.strip() for text in texts)
-                # "References all of" an empty list holds for every resource with a value.
                 blank_list = any(
                     isinstance(value, list)
                     and all(
@@ -111,21 +118,6 @@ class SearchRule(InclusionRule):
                     raise ValidationError(
                         _("A search rule's query can't have an empty value.")
                     )
-        if not ARCHES_SEARCH_INSTALLED:
-            raise ValidationError(_("Search rules require arches-search."))
-
-        try:
-            # user=None is arches-search's trusted caller: every node is readable
-            # and no permissions are applied.
-            with translation.override(settings.LANGUAGE_CODE):
-                return AdvancedSearchQueryCompiler(query, user=None).compile()
-        except (ValueError, NotImplementedError, ObjectDoesNotExist) as error:
-            raise ValidationError(str(error))
-
-    @classmethod
-    def validate_definition(cls, inclusion_rule):
-        # Compiling doesn't run the SQL, and a query that only fails when run
-        # would break every permission check for the rule's groups.
         try:
             with transaction.atomic():
                 cls.compile(inclusion_rule).exists()
