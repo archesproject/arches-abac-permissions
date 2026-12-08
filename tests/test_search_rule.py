@@ -269,6 +269,9 @@ class SearchRuleTests(LifecycleTestCase):
             "unclosed area": {"advanced_search_query": unclosed_area_query()},
             "empty value": {"advanced_search_query": name_query("")},
             "blank value": {"advanced_search_query": name_query("  ")},
+            "null value": {
+                "advanced_search_query": with_operand_value(name_query("x"), None)
+            },
             "blank in every language": {
                 "advanced_search_query": with_operand_value(
                     name_query("x"),
@@ -285,6 +288,21 @@ class SearchRuleTests(LifecycleTestCase):
                 with self.assertRaises(ValidationError) as cm:
                     rule.clean()
                 self.assertIn("definition", cm.exception.message_dict)
+
+    def test_empty_and_blank_lists_are_refused(self):
+        for value in ([], [""], [" ", ""]):
+            with self.subTest(value=value):
+                rule = self.make_search_rule(
+                    {
+                        "advanced_search_query": with_operand_value(
+                            name_query("x"), value
+                        )
+                    }
+                )
+                with self.assertRaisesMessage(
+                    ValidationError, "can't have an empty value"
+                ):
+                    rule.clean()
 
     def test_a_value_blank_in_other_languages_is_kept(self):
         query = with_operand_value(

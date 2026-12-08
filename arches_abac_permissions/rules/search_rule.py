@@ -96,12 +96,18 @@ class SearchRule(InclusionRule):
             )
         for operands in _values(query, "operands"):
             for operand in operands:
-                texts = [
-                    value
-                    for value in _values(operand, "value")
-                    if isinstance(value, str)
-                ]
-                if texts and all(not text.strip() for text in texts):
+                values = _values(operand, "value")
+                texts = [value for value in values if isinstance(value, str)]
+                blank_text = bool(texts) and all(not text.strip() for text in texts)
+                # "References all of" an empty list holds for every resource with a value.
+                blank_list = any(
+                    isinstance(value, list)
+                    and all(
+                        isinstance(item, str) and not item.strip() for item in value
+                    )
+                    for value in values
+                )
+                if blank_text or blank_list:
                     raise ValidationError(
                         _("A search rule's query can't have an empty value.")
                     )
