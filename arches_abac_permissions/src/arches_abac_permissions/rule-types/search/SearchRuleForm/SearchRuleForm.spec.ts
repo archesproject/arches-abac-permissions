@@ -85,8 +85,12 @@ const SHARED = savedSearch("shared-1", "Abbeys", "colleague", {
     graph_slug: "abbey",
 });
 
-function mountForm(definition: Partial<SearchDefinition>): VueWrapper {
+function mountForm(
+    definition: Partial<SearchDefinition>,
+    attachTo?: HTMLElement,
+): VueWrapper {
     const wrapper = mount(SearchRuleForm, {
+        attachTo,
         props: {
             modelValue: definition,
             "onUpdate:modelValue": (value: Partial<SearchDefinition>) =>
@@ -163,25 +167,25 @@ describe("SearchRuleForm", () => {
     });
 
     it("fills the query from a chosen saved search", async () => {
-        const wrapper = mountForm({});
+        vi.useFakeTimers({ toFake: ["setTimeout"] });
+        const wrapper = mountForm({}, document.body);
         await flushPromises();
         select(wrapper).vm.$emit("update:modelValue", "shared-1");
+        await flushPromises();
+        expect(textarea(wrapper).value).toBe("");
+        expect(textarea(wrapper).disabled).toBe(true);
+        expect(select(wrapper).props("modelValue")).toBe("shared-1");
+        await vi.advanceTimersByTimeAsync(1000);
+        vi.useRealTimers();
         await flushPromises();
         expect(lastDefinition(wrapper)).toEqual({
             advanced_search_query:
                 SHARED.query_definition.queries.advancedQuery,
         });
         expect(JSON.parse(textarea(wrapper).value).graph_slug).toBe("abbey");
-        expect(select(wrapper).props("modelValue")).toBe("shared-1");
-    });
-
-    it("clears the chosen saved search when the query is edited", async () => {
-        const wrapper = mountForm({});
-        await flushPromises();
-        select(wrapper).vm.$emit("update:modelValue", "own-1");
-        await flushPromises();
-        await wrapper.find("#abac-search-query").setValue("{}");
         expect(select(wrapper).props("modelValue")).toBeNull();
+        expect(document.activeElement).toBe(textarea(wrapper));
+        wrapper.unmount();
     });
 
     it("reports saved searches that fail to load", async () => {

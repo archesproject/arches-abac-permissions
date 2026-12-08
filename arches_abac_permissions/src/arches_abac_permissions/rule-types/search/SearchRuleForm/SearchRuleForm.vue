@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, toRaw, watch, watchEffect } from "vue";
+import { computed, nextTick, ref, toRaw, watch, watchEffect } from "vue";
 import { useGettext } from "vue3-gettext";
 
 import Select from "openvue/select";
@@ -23,8 +23,10 @@ import type {
 } from "@/arches_abac_permissions/rule-types/search/types";
 
 const SAVED_SEARCH_HELP_ID = "abac-saved-search-help";
+const QUERY_INPUT_ID = "abac-search-query";
 const QUERY_HELP_ID = "abac-search-query-help";
 const QUERY_ERROR_ID = "abac-search-query-error";
+const COPY_DELAY_MS = 1000;
 
 const definition = defineModel<Partial<SearchDefinition>>({
     required: true,
@@ -40,6 +42,7 @@ const savedSearchesError = ref(false);
 const selectedSavedSearchId = ref<string | null>(null);
 const queryText = ref("");
 const queryError = ref("");
+const isCopyingQuery = ref(false);
 let emittedDefinition: Partial<SearchDefinition> | undefined;
 
 const savedSearchGroups = computed(() =>
@@ -86,7 +89,6 @@ watch(
         const query = current.advanced_search_query;
         queryText.value = query ? JSON.stringify(query, null, 2) : "";
         queryError.value = "";
-        selectedSavedSearchId.value = null;
     },
     { immediate: true },
 );
@@ -125,7 +127,9 @@ function toOption(
     };
 }
 
-function onSavedSearchChange(savedSearchId: string | null): void {
+async function onSavedSearchChange(
+    savedSearchId: string | null,
+): Promise<void> {
     const savedSearch = [
         ...mySavedSearches.value,
         ...sharedSavedSearches.value,
@@ -134,10 +138,17 @@ function onSavedSearchChange(savedSearchId: string | null): void {
     if (!query) {
         return;
     }
+    selectedSavedSearchId.value = savedSearchId;
+    queryText.value = "";
+    isCopyingQuery.value = true;
+    await new Promise((resolve) => setTimeout(resolve, COPY_DELAY_MS));
     queryText.value = JSON.stringify(query, null, 2);
     queryError.value = "";
-    selectedSavedSearchId.value = savedSearchId;
     emitDefinition({ advanced_search_query: query });
+    selectedSavedSearchId.value = null;
+    isCopyingQuery.value = false;
+    await nextTick();
+    document.getElementById(QUERY_INPUT_ID)?.focus();
 }
 
 function emitDefinition(value: Partial<SearchDefinition>): void {
@@ -148,7 +159,6 @@ function emitDefinition(value: Partial<SearchDefinition>): void {
 function onQueryInput(text: string | undefined): void {
     queryText.value = text ?? "";
     queryError.value = "";
-    selectedSavedSearchId.value = null;
     if (!queryText.value.trim()) {
         emitDefinition({});
         return;
@@ -211,7 +221,7 @@ function onQueryInput(text: string | undefined): void {
         </p>
     </div>
     <div class="field search-rule-form">
-        <label for="abac-search-query">{{
+        <label :for="QUERY_INPUT_ID">{{
             $gettext("Advanced Search query")
         }}</label>
         <p
@@ -225,10 +235,17 @@ function onQueryInput(text: string | undefined): void {
             }}
         </p>
         <Textarea
-            id="abac-search-query"
+            :id="QUERY_INPUT_ID"
             rows="12"
             spellcheck="false"
             :model-value="queryText"
+            :disabled="isCopyingQuery"
+            :placeholder="
+                isCopyingQuery
+                    ? $gettext('Copying the saved search…')
+                    : undefined
+            "
+            :aria-busy="isCopyingQuery"
             :invalid="Boolean(queryError)"
             :aria-describedby="
                 queryError
