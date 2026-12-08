@@ -36,6 +36,7 @@ const toast = useToast();
 const mySavedSearches = ref<SavedSearch[]>([]);
 const sharedSavedSearches = ref<SavedSearch[]>([]);
 const isLoadingSavedSearches = ref(true);
+const savedSearchesError = ref(false);
 const selectedSavedSearchId = ref<string | null>(null);
 const queryText = ref("");
 const queryError = ref("");
@@ -68,6 +69,12 @@ const savedSearchGroups = computed(() =>
     ].filter((group) => group.items.length > 0),
 );
 
+const savedSearchesEmptyMessage = computed(() =>
+    savedSearchesError.value
+        ? $gettext("Saved searches couldn't be loaded")
+        : $gettext("You have no saved searches"),
+);
+
 // The form is reused when another rule is selected, so reload the text
 // whenever the definition is not one this form just emitted.
 watch(
@@ -92,6 +99,7 @@ async function loadSavedSearches(): Promise<void> {
         mySavedSearches.value = mine;
         sharedSavedSearches.value = shared;
     } catch (error) {
+        savedSearchesError.value = true;
         toast.add({
             severity: ERROR,
             life: DEFAULT_ERROR_TOAST_LIFE,
@@ -184,9 +192,10 @@ function onQueryInput(text: string | undefined): void {
             :model-value="selectedSavedSearchId"
             :options="savedSearchGroups"
             :loading="isLoadingSavedSearches"
+            :disabled="savedSearchesError"
             :filter="true"
             :placeholder="$gettext('Select a saved search…')"
-            :empty-message="$gettext('You have no saved searches')"
+            :empty-message="savedSearchesEmptyMessage"
             :aria-describedby="SAVED_SEARCH_HELP_ID"
             @update:model-value="onSavedSearchChange"
         />

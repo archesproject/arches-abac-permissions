@@ -35,7 +35,7 @@ vi.mock("vue3-gettext", () => ({
 
 const SelectStub = {
     name: "Select",
-    props: ["modelValue", "options", "loading"],
+    props: ["modelValue", "options", "loading", "disabled", "emptyMessage"],
     emits: ["update:modelValue"],
     template: "<div class='select-stub' />",
 };
@@ -186,7 +186,7 @@ describe("SearchRuleForm", () => {
 
     it("reports saved searches that fail to load", async () => {
         api.fetchSavedSearches.mockRejectedValue(new Error("offline"));
-        mountForm({});
+        const wrapper = mountForm({});
         await flushPromises();
         expect(toastAdd).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -194,6 +194,10 @@ describe("SearchRuleForm", () => {
                 detail: "offline",
             }),
         );
+        expect(select(wrapper).props("emptyMessage")).toBe(
+            "Saved searches couldn't be loaded",
+        );
+        expect(select(wrapper).props("disabled")).toBe(true);
     });
 
     it("shows a saved query as formatted JSON", () => {
