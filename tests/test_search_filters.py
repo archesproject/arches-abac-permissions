@@ -3,7 +3,7 @@ from unittest import mock
 
 from django.contrib.auth.models import Group, Permission, User
 
-from arches.app.search.elasticsearch_dsl_builder import Bool, Term
+from arches.app.search.elasticsearch_dsl_builder import Bool, Nested, Term
 from arches_abac_permissions.models import InclusionRuleGroupPermission
 from arches_abac_permissions.permissions.arches_abac_permission_framework import (
     ArchesAbacPermissionFramework,
@@ -85,6 +85,44 @@ class PermissionSearchFilterTests(LifecycleTestCase):
         self.grant(self.make_lifecycle_rule())
         with mock.patch.object(
             LifecycleStateRule, "get_search_filter", return_value=Bool()
+        ):
+            self.assertEqual(self.rule_clauses(), [])
+
+    def test_skips_a_filter_that_restricts_nothing_however_wrapped(self):
+        self.grant(self.make_lifecycle_rule())
+        state = Term(field="resource_instance_lifecycle_state_id", term="x")
+        for label, search_filter in (
+            ("filter of empty", Bool().filter(Bool())),
+            ("should of empty", Bool().should(Bool())),
+            ("nested empty", Nested(path="geometries", query=Bool())),
+            ("should with an empty option", Bool().should(state).should(Bool())),
+        ):
+            with (
+                self.subTest(label),
+                mock.patch.object(
+                    LifecycleStateRule, "get_search_filter", return_value=search_filter
+                ),
+            ):
+                self.assertEqual(self.rule_clauses(), [])
+        for label, search_filter in (
+            ("filter with an empty part", Bool().filter(state).filter(Bool())),
+            ("excludes something", Bool().must_not(state)),
+        ):
+            with (
+                self.subTest(label),
+                mock.patch.object(
+                    LifecycleStateRule, "get_search_filter", return_value=search_filter
+                ),
+            ):
+                self.assertEqual(self.rule_clauses(), [dsl(search_filter)])
+
+    def test_skips_a_filter_that_is_not_a_query(self):
+        self.grant(self.make_lifecycle_rule())
+        with (
+            mock.patch.object(
+                LifecycleStateRule, "get_search_filter", return_value={"term": {}}
+            ),
+            self.assertLogs(FRAMEWORK_LOGGER),
         ):
             self.assertEqual(self.rule_clauses(), [])
 
