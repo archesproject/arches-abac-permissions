@@ -202,6 +202,9 @@ class SiteTestCase(SpatialTestCase):
             "crossing": ["LINESTRING (-5 5, 5 5)"],
             "partly": ["POINT (5 5)", "POINT (20 20)"],
             "outside": ["POINT (20 20)"],
+            "on the border": ["POINT (10 5)"],
+            "along the border": ["LINESTRING (10 2, 10 8)"],
+            "inside to the border": ["LINESTRING (5 5, 10 5)"],
         }
         cls.site_resources = {}
         for name, wkts in cls.sites.items():
@@ -283,12 +286,30 @@ class SpatialSearchFilterElasticsearchTests(SiteTestCase):
         hits = query.search(index=RESOURCES_INDEX)["hits"]["hits"]
         return {hit["_id"] for hit in hits}
 
+    def ids(self, names):
+        return {str(self.site_resources[name].pk) for name in names}
+
     def test_search_matches_sql(self):
+        # Elasticsearch counts a shape lying on the border as within the area;
+        # PostGIS doesn't.
         expected = {
-            "intersects": {"inside", "crossing", "partly"},
-            "within": {"inside"},
+            "intersects": (
+                {
+                    "inside",
+                    "crossing",
+                    "partly",
+                    "on the border",
+                    "along the border",
+                    "inside to the border",
+                },
+                set(),
+            ),
+            "within": (
+                {"inside", "inside to the border"},
+                {"on the border", "along the border"},
+            ),
         }
-        for operator, names in expected.items():
+        for operator, (names, search_only) in expected.items():
             with self.subTest(operator=operator):
                 rule = self.make_spatial_rule(
                     node=self.site_node, operator=operator, geometry=SQUARE
@@ -297,7 +318,8 @@ class SpatialSearchFilterElasticsearchTests(SiteTestCase):
                     str(pk)
                     for pk in rule.get_matching_resources().values_list("pk", flat=True)
                 }
+                self.assertEqual(sql, self.ids(names))
                 self.assertEqual(
-                    sql, {str(self.site_resources[name].pk) for name in names}
+                    self.search(rule.get_elasticsearch_filter_for_rule()),
+                    sql | self.ids(search_only),
                 )
-                self.assertEqual(self.search(rule.get_elasticsearch_filter_for_rule()), sql)
