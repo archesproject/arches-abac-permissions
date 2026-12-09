@@ -11,7 +11,11 @@ from django.urls import reverse
 from arches.app.models.system_settings import settings
 from arches_abac_permissions.models import InclusionRule, InclusionRuleGroupPermission
 from arches_abac_permissions.rules.lifecycle_state_rule import LifecycleStateRule
-from tests.test_inclusion_rules import LifecycleTestCase, make_rule
+from tests.test_inclusion_rules import (
+    LifecycleTestCase,
+    make_rule,
+    search_filter_raising,
+)
 from tests.test_search_filters import lifecycle_filter
 
 
@@ -125,9 +129,11 @@ class RuleApiTests(ApiTestCase):
         self.assertTrue(InclusionRule.objects.filter(pk=rule.pk).exists())
 
     @mock.patch.object(
-        LifecycleStateRule, "get_search_filter", side_effect=lifecycle_filter
+        LifecycleStateRule,
+        "get_search_filter",
+        classmethod(lambda cls, inclusion_rule: lifecycle_filter(inclusion_rule)),
     )
-    def test_rules_say_whether_search_uses_them(self, _search_filter):
+    def test_rules_say_whether_search_uses_them(self):
         searchable = self.create_rule()
         unsearchable = make_rule(
             modulename="tile_node_value_rule.py", classname="TileNodeValueRule"
@@ -159,12 +165,28 @@ class RuleApiTests(ApiTestCase):
         with mock.patch.object(
             LifecycleStateRule,
             "get_search_filter",
-            side_effect=ValidationError("The search no longer runs."),
+            search_filter_raising(ValidationError("The search no longer runs.")),
         ):
             listed = self.client.get(reverse("abac_rules")).json()["rules"]
         self.assertEqual(
             [(r["id"], r["in_es_search"], r["problem"]) for r in listed],
             [(rule["id"], False, "The search no longer runs.")],
+        )
+
+    def test_rules_log_why_they_cannot_be_evaluated(self):
+        rule = self.create_rule()
+        with (
+            mock.patch.object(
+                LifecycleStateRule,
+                "get_search_filter",
+                search_filter_raising(RuntimeError("broken")),
+            ),
+            self.assertLogs("arches_abac_permissions.views"),
+        ):
+            listed = self.client.get(reverse("abac_rules")).json()["rules"]
+        self.assertEqual(
+            [(r["id"], r["problem"]) for r in listed],
+            [(rule["id"], "The rule can't be evaluated.")],
         )
 
     def test_update_replaces_grants(self):

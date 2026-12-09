@@ -76,8 +76,11 @@ class InclusionRule(models.Model):
 
     @classmethod
     def has_search_filter(cls, inclusion_rule):
-        """Whether Elasticsearch search can use this rule. Override when cheaper."""
-        return cls.get_search_filter(inclusion_rule) is not None
+        """Whether the rule type provides an Elasticsearch filter, without building it."""
+        return (
+            cls.get_search_filter.__func__
+            is not InclusionRule.get_search_filter.__func__
+        )
 
     def clean(self):
         super().clean()

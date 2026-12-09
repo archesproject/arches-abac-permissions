@@ -1,4 +1,5 @@
 import json
+import logging
 from http import HTTPStatus
 
 from django.apps import apps
@@ -16,6 +17,9 @@ from arches.app.utils.i18n import get_localized_value
 from arches.app.utils.response import JSONErrorResponse, JSONResponse
 from arches.app.views.api import APIBase
 from arches_abac_permissions.models import InclusionRule, InclusionRuleGroupPermission
+from arches_abac_permissions.permissions.arches_abac_permission_framework import (
+    restricting_search_filter,
+)
 from arches_abac_permissions.rule_types import (
     ANONYMOUS_USERNAME,
     BUILT_IN_GROUP_NAMES,
@@ -61,6 +65,9 @@ class SuperuserAPIView(APIBase):
         return body
 
 
+logger = logging.getLogger(__name__)
+
+
 def serialize_rule(rule):
     rule_type = get_rule_type_for_rule(rule.modulename, rule.classname)
     group_permissions = []
@@ -85,12 +92,15 @@ def serialize_rule(rule):
     # None when Elasticsearch is off: no search to leave rules out of.
     in_es_search = None
     if getattr(settings, "ELASTICSEARCH_ENABLED", True):
+        in_es_search = rule.has_search_filter_for_rule()
+    if in_es_search:
         try:
-            in_es_search = rule.has_search_filter_for_rule()
+            in_es_search = restricting_search_filter(rule) is not None
         except ValidationError as error:
             in_es_search = False
             problem = " ".join(error.messages)
         except Exception:
+            logger.exception("Inclusion rule %s could not be evaluated.", rule.pk)
             in_es_search = False
             problem = _("The rule can't be evaluated.")
     return {

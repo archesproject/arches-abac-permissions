@@ -9,7 +9,11 @@ from arches_abac_permissions.permissions.arches_abac_permission_framework import
     ArchesAbacPermissionFramework,
 )
 from arches_abac_permissions.rules.lifecycle_state_rule import LifecycleStateRule
-from tests.test_inclusion_rules import LifecycleTestCase, make_rule
+from tests.test_inclusion_rules import (
+    LifecycleTestCase,
+    make_rule,
+    search_filter_raising,
+)
 
 FRAMEWORK_LOGGER = (
     "arches_abac_permissions.permissions.arches_abac_permission_framework"
@@ -87,6 +91,20 @@ class PermissionSearchFilterTests(LifecycleTestCase):
             LifecycleStateRule, "get_search_filter", return_value=Bool()
         ):
             self.assertEqual(self.rule_clauses(), [])
+
+    def test_knowing_a_rule_has_a_filter_does_not_build_it(self):
+        rule = self.make_lifecycle_rule()
+        self.assertFalse(
+            make_rule(
+                modulename="tile_node_value_rule.py", classname="TileNodeValueRule"
+            ).has_search_filter_for_rule()
+        )
+        with mock.patch.object(
+            LifecycleStateRule,
+            "get_search_filter",
+            search_filter_raising(AssertionError("built the filter")),
+        ):
+            self.assertTrue(rule.has_search_filter_for_rule())
 
     def test_skips_a_filter_that_restricts_nothing_however_wrapped(self):
         self.grant(self.make_lifecycle_rule())
