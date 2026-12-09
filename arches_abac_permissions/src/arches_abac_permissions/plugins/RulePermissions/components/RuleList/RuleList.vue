@@ -143,14 +143,30 @@ const rows = computed(() =>
                             <span
                                 v-if="row.rule.problem"
                                 class="status-badge"
+                                role="note"
                                 :title="row.rule.problem"
+                                :aria-label="
+                                    $gettext(
+                                        'Grants nothing: %{reason}',
+                                        { reason: row.rule.problem },
+                                        true,
+                                    )
+                                "
                             >
                                 {{ $gettext("Grants nothing") }}
                             </span>
                             <span
                                 v-else-if="row.rule.in_es_search === false"
                                 class="status-badge"
+                                role="note"
                                 :title="notInSearchHelp"
+                                :aria-label="
+                                    $gettext(
+                                        'Not in Elasticsearch: %{reason}',
+                                        { reason: notInSearchHelp },
+                                        true,
+                                    )
+                                "
                             >
                                 {{ $gettext("Not in Elasticsearch") }}
                             </span>
