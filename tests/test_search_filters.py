@@ -186,7 +186,7 @@ class SiteTestCase(SpatialTestCase):
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
-        cls.site_nodegroup = NodeGroup.objects.create()
+        cls.site_nodegroup = NodeGroup.objects.create(cardinality="n")
         cls.site_node = Node.objects.create(
             name="site",
             alias="site",
@@ -195,6 +195,8 @@ class SiteTestCase(SpatialTestCase):
             nodegroup=cls.site_nodegroup,
             istopnode=False,
         )
+        # One tile per entry, as Arches indexes them: a "within" search that
+        # only checked any one tile would wrongly find "partly".
         cls.sites = {
             "inside": ["POINT (5 5)"],
             "crossing": ["LINESTRING (-5 5, 5 5)"],
@@ -205,13 +207,13 @@ class SiteTestCase(SpatialTestCase):
         for name, wkts in cls.sites.items():
             resource = cls.make_resource(cls.graph, cls.active_state)
             cls.site_resources[name] = resource
-            tile = TileModel.objects.create(
-                resourceinstance=resource,
-                nodegroup=cls.site_nodegroup,
-                data={},
-                sortorder=0,
-            )
-            for wkt in wkts:
+            for sortorder, wkt in enumerate(wkts):
+                tile = TileModel.objects.create(
+                    resourceinstance=resource,
+                    nodegroup=cls.site_nodegroup,
+                    data={},
+                    sortorder=sortorder,
+                )
                 GeoJSONGeometry.objects.create(
                     tile=tile,
                     resourceinstance=resource,
@@ -240,8 +242,20 @@ class SpatialSearchFilterElasticsearchTests(SiteTestCase):
         super().setUpTestData()
         se = SearchEngineFactory().create()
         for name, resource in cls.site_resources.items():
-            features = [
-                {"type": "Feature", "geometry": json.loads(GEOSGeometry(wkt).geojson)}
+            geometries = [
+                {
+                    "geom": {
+                        "type": "FeatureCollection",
+                        "features": [
+                            {
+                                "type": "Feature",
+                                "geometry": json.loads(GEOSGeometry(wkt).geojson),
+                            }
+                        ],
+                    },
+                    "nodegroup_id": str(cls.site_nodegroup.pk),
+                    "provisional": False,
+                }
                 for wkt in cls.sites[name]
             ]
             se.index_data(
@@ -250,13 +264,7 @@ class SpatialSearchFilterElasticsearchTests(SiteTestCase):
                 body={
                     "resourceinstanceid": str(resource.pk),
                     "graph_id": str(cls.graph.pk),
-                    "geometries": [
-                        {
-                            "geom": {"type": "FeatureCollection", "features": features},
-                            "nodegroup_id": str(cls.site_nodegroup.pk),
-                            "provisional": False,
-                        }
-                    ],
+                    "geometries": geometries,
                 },
             )
         se.refresh(index=RESOURCES_INDEX)
