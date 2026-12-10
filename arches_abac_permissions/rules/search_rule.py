@@ -79,6 +79,8 @@ class SearchRule(InclusionRule):
 
     @classmethod
     def validate_definition(cls, inclusion_rule):
+        if not ARCHES_SEARCH_INSTALLED:
+            raise ValidationError(_("Search rules require arches-search."))
         definition = inclusion_rule.definition
         if (
             not isinstance(definition, dict)

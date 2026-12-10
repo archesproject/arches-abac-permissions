@@ -151,6 +151,10 @@ class SearchRuleDefinitionTests(LifecycleTestCase):
         message = "Search rules require arches-search."
         with self.assertRaisesMessage(ValidationError, message):
             rule.clean()
+        rule.definition = {}
+        with self.assertRaisesMessage(ValidationError, message):
+            rule.clean()
+        rule.definition = {"advanced_search_query": name_query("Belfast")}
         with self.assertRaisesMessage(ValidationError, message):
             rule.matches_resource(self.matching)
         with self.assertRaisesMessage(ValidationError, message):
