@@ -52,6 +52,24 @@ class InclusionRule(models.Model):
         """
 
     @classmethod
+    def get_resource_filter(cls, inclusion_rule):
+        """
+        Return field lookups on the resource instance itself matching exactly
+        the resources ``get_matching_resources`` returns, or None when matching
+        needs anything beyond the resource's own columns.
+        """
+        return None
+
+    @classmethod
+    def get_matching_resource_ids(cls, inclusion_rule):
+        """
+        Return a single-column queryset of the ids of the resources
+        ``get_matching_resources`` returns. Override when the ids can be read
+        without the resource table.
+        """
+        return cls.get_matching_resources(inclusion_rule).values("pk")
+
+    @classmethod
     def get_index_sql(cls, inclusion_rule):
         """
         Return SQL creating an index that speeds up evaluating this rule, or
@@ -95,6 +113,12 @@ class InclusionRule(models.Model):
 
     def get_matching_resources(self):
         return self.get_class_module().get_matching_resources(self)
+
+    def get_resource_filter_for_rule(self):
+        return self.get_class_module().get_resource_filter(self)
+
+    def get_matching_resource_ids_for_rule(self):
+        return self.get_class_module().get_matching_resource_ids(self)
 
     def get_index_sql_for_rule(self):
         return self.get_class_module().get_index_sql(self)
