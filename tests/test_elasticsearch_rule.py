@@ -6,7 +6,7 @@ from django.contrib.auth.models import Group, Permission, User
 from django.core.exceptions import ValidationError
 from django.test import override_settings
 
-from arches.app.models.models import GraphModel, SearchComponent
+from arches.app.models.models import GraphModel
 from arches.app.models.system_settings import settings
 from arches.app.search.elasticsearch_dsl_builder import Query, Terms
 from arches.app.search.mappings import RESOURCES_INDEX
@@ -18,7 +18,6 @@ from arches_abac_permissions.permissions.arches_abac_permission_framework import
 from arches_abac_permissions.rules import elasticsearch_rule
 from arches_abac_permissions.rules.elasticsearch_rule import (
     ElasticsearchRule,
-    get_search_component_names,
     narrows,
     search_resource_ids,
 )
@@ -158,20 +157,36 @@ class ElasticsearchRuleTests(ElasticsearchRuleTestCase):
     def test_valid_definition(self):
         self.graph_rule().clean()
 
-    def test_refuses_search_components_it_cannot_apply(self):
-        SearchComponent.objects.create(
-            name="Custom",
-            icon="",
-            type="custom-filter-type",
-            componentpath="views/components/search/custom-filter",
-            componentname="custom-filter",
-        )
-        get_search_component_names.cache_clear()
-        self.addCleanup(get_search_component_names.cache_clear)
+    def test_refuses_parameters_it_does_not_know(self):
+        for key in ("custom-filter", "term-filtre"):
+            with self.subTest(key=key):
+                rule = self.graph_rule()
+                rule.definition["query_string"] += f"&{key}=x"
+                with self.assertRaisesMessage(ValidationError, f"uses {key}"):
+                    rule.clean()
+
+    def test_refuses_a_repeated_parameter(self):
         rule = self.graph_rule()
-        rule.definition["query_string"] += "&custom-filter=x"
-        with self.assertRaisesMessage(ValidationError, "uses custom-filter"):
+        rule.definition["query_string"] += "&term-filter=%5B%5D&term-filter=%5B%5D"
+        with self.assertRaisesMessage(ValidationError, "repeats term-filter"):
             rule.clean()
+
+    def test_refuses_a_filter_that_restricts_nothing_beside_one_that_does(self):
+        rule = self.graph_rule()
+        rule.definition["query_string"] += "&ids=%7B%7D"
+        with self.assertRaisesMessage(
+            ValidationError, "The ids filter doesn't restrict any records"
+        ):
+            rule.clean()
+
+    def test_accepts_the_search_page_parameters(self):
+        rule = self.graph_rule()
+        rule.definition["query_string"] += (
+            "&tiles=true&format=tilecsv&reportlink=false&precision=6&total=10"
+            "&exportsystemvalues=false"
+            "&search-view=standard-search-view&paging-filter=1&language=en"
+        )
+        rule.clean()
 
     def test_refuses_the_provisional_filter(self):
         rule = self.graph_rule()

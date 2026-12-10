@@ -1,4 +1,4 @@
-from functools import cache
+from collections import Counter
 import copy
 import json
 from urllib.parse import parse_qsl
@@ -13,7 +13,6 @@ from arches.app.models.models import (
     GraphModel,
     NodeGroup,
     ResourceInstance,
-    SearchComponent,
 )
 from arches.app.models.system_settings import settings
 from arches.app.search.components.base import SearchFilterFactory
@@ -50,6 +49,16 @@ IGNORED_COMPONENTS = (
     "search-results",
     "sort-results",
     "standard-search-view",
+)
+# Parameters the search page puts in its URL that only page, export or display.
+PAGE_PARAMETERS = (
+    "exportsystemvalues",
+    "format",
+    "precision",
+    "reportlink",
+    "search-view",
+    "tiles",
+    "total",
 )
 
 
@@ -148,7 +157,19 @@ class ElasticsearchRule(InclusionRule):
     @classmethod
     def validate_definition(cls, inclusion_rule):
         try:
-            query = cls.compile(cls.parse_definition(inclusion_rule.definition))
+            params = cls.parse_definition(inclusion_rule.definition)
+            filters = [key for key in params if key in FILTER_COMPONENTS]
+            filter_settings = {
+                key: value for key, value in params.items() if key in FILTER_SETTINGS
+            }
+            if len(filters) > 1:
+                for key in filters:
+                    part = cls.compile({key: params[key], **filter_settings})
+                    if not narrows(part):
+                        raise ValidationError(
+                            _("The %s filter doesn't restrict any records.") % key
+                        )
+            query = cls.compile(params)
             check_narrows(query)
             check_runs(query)
         except ValidationError:
@@ -164,14 +185,17 @@ class ElasticsearchRule(InclusionRule):
         if not isinstance(query_string, str):
             raise ValidationError(_("Search rules require a 'query_string'."))
         pairs = parse_qsl(query_string.split("?", 1)[-1])
-        unknown = sorted(
-            {
-                key
-                for key, _value in pairs
-                if key in get_search_component_names()
-                and key not in FILTER_COMPONENTS + IGNORED_COMPONENTS
-            }
+        repeated = sorted(
+            key
+            for key, count in Counter(key for key, _value in pairs).items()
+            if count > 1
         )
+        if repeated:
+            raise ValidationError(_("The search repeats %s.") % ", ".join(repeated))
+        known = (
+            FILTER_COMPONENTS + FILTER_SETTINGS + IGNORED_COMPONENTS + PAGE_PARAMETERS
+        )
+        unknown = sorted({key for key, _value in pairs if key not in known})
         if unknown:
             raise ValidationError(
                 _("The search uses %s, which a rule can't apply.") % ", ".join(unknown)
@@ -218,11 +242,6 @@ def check_runs(search_filter):
     query.add_query(search_filter)
     if query.search(index=RESOURCES_INDEX) is None:
         raise ValidationError(_("Elasticsearch can't run the search."))
-
-
-@cache
-def get_search_component_names():
-    return set(SearchComponent.objects.values_list("componentname", flat=True))
 
 
 def get_resource_models():
