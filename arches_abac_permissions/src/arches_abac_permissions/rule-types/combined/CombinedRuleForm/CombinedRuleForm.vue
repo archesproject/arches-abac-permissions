@@ -11,6 +11,10 @@ import {
     DEFAULT_ERROR_TOAST_LIFE,
     ERROR,
 } from "@/arches_abac_permissions/constants.ts";
+import {
+    cannotJoin,
+    usesElasticsearchRule,
+} from "@/arches_abac_permissions/rule-types/combined/rule-combinations.ts";
 
 import type {
     CombinedDefinition,
@@ -20,8 +24,8 @@ import type {
 import type { Rule } from "@/arches_abac_permissions/types";
 
 const DEFAULT_OPERATOR: CombinedOperator = "or";
-const ELASTICSEARCH_RULE_TYPE = "elasticsearch";
 const INPUT_ID = "abac-combined";
+const RULE_COMBINATIONS_HELP_ID = "abac-combined-rule-combinations-help";
 
 const { $gettext } = useGettext();
 const toast = useToast();
@@ -39,13 +43,22 @@ const combination = computed(
         exclude_rule_ids: definition.value.exclude_rule_ids ?? [],
     }),
 );
-const ruleOptions = computed((): RuleOption[] =>
-    rules.value.map(({ id, name }) => ({ id, label: name })),
+const rulesById = computed(
+    () => new Map(rules.value.map((rule) => [rule.id, rule])),
 );
+const chosenRules = computed((): Rule[] =>
+    [...combination.value.rule_ids, ...combination.value.exclude_rule_ids]
+        .map((ruleId) => rulesById.value.get(ruleId))
+        .filter((rule): rule is Rule => rule !== undefined),
+);
+const ruleOptions = computed((): RuleOption[] => rules.value.map(toOption));
 const excludeOptions = computed((): RuleOption[] =>
     rules.value
-        .filter((rule) => rule.rule_type !== ELASTICSEARCH_RULE_TYPE)
-        .map(({ id, name }) => ({ id, label: name })),
+        .filter((rule) => !usesElasticsearchRule(rule, rulesById.value))
+        .map(toOption),
+);
+const hasUnjoinableRules = computed(() =>
+    ruleOptions.value.some((option) => option.disabled),
 );
 const operatorOptions = computed(
     (): { value: CombinedOperator; label: string }[] => [
@@ -61,6 +74,14 @@ const operatorOptions = computed(
 );
 
 watchEffect(loadRules);
+
+function toOption(rule: Rule): RuleOption {
+    return {
+        id: rule.id,
+        label: rule.name,
+        disabled: cannotJoin(rule, chosenRules.value, rulesById.value),
+    };
+}
 
 function update(changes: Partial<CombinedDefinition>): void {
     definition.value = { ...combination.value, ...changes };
@@ -103,17 +124,31 @@ async function loadRules(): Promise<void> {
                 display="chip"
                 option-label="label"
                 option-value="id"
+                option-disabled="disabled"
                 :input-id="`${INPUT_ID}-rules`"
                 :model-value="combination.rule_ids"
                 :options="ruleOptions"
                 :loading="isLoading"
                 :filter="true"
                 :placeholder="$gettext('Select rules…')"
+                :aria-describedby="
+                    hasUnjoinableRules ? RULE_COMBINATIONS_HELP_ID : undefined
+                "
                 @update:model-value="
                     (ruleIds: string[] | null) =>
                         update({ rule_ids: ruleIds ?? [] })
                 "
             />
+            <small
+                v-if="hasUnjoinableRules"
+                :id="RULE_COMBINATIONS_HELP_ID"
+            >
+                {{
+                    $gettext(
+                        "Elasticsearch rules can only be combined with rules Elasticsearch can use, so some rules can't be chosen.",
+                    )
+                }}
+            </small>
         </div>
         <div class="field">
             <label :for="`${INPUT_ID}-exclude`">{{
@@ -123,6 +158,7 @@ async function loadRules(): Promise<void> {
                 display="chip"
                 option-label="label"
                 option-value="id"
+                option-disabled="disabled"
                 :input-id="`${INPUT_ID}-exclude`"
                 :model-value="combination.exclude_rule_ids"
                 :options="excludeOptions"

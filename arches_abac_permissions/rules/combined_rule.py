@@ -101,8 +101,10 @@ class CombinedRule(InclusionRule):
 
     @classmethod
     def validate_definition(cls, inclusion_rule):
-        if str(inclusion_rule.pk) in cls.load_rules(inclusion_rule.definition):
+        rules = cls.load_rules(inclusion_rule.definition)
+        if str(inclusion_rule.pk) in rules:
             raise ValidationError(_("A combined rule cannot include itself."))
+        check_rule_combinations(rules)
 
     @classmethod
     def load_rules(cls, definition):
@@ -184,6 +186,30 @@ def check_exclusions(definition, rules, excluded=False, seen=None):
                 _(
                     "Rule %(name)s uses Elasticsearch, so it can't be excluded: "
                     "it would exclude nothing while the search index is rebuilt."
+                )
+                % {"name": rule.name}
+            )
+
+
+def check_rule_combinations(rules):
+    """
+    Refuse an Elasticsearch rule beside a rule Elasticsearch can't use: the
+    combination would then apply in neither search.
+    """
+    parts = [rule for rule in rules.values() if rule.classname != CombinedRule.__name__]
+    uses_elasticsearch = any(
+        get_rule_type_for_rule(rule.modulename, rule.classname).requires_elasticsearch
+        for rule in parts
+    )
+    if not uses_elasticsearch:
+        return
+    for rule in parts:
+        if search_filter_or_none(rule) is None:
+            raise ValidationError(
+                _(
+                    "Rule %(name)s can't be combined with an Elasticsearch rule: "
+                    "Elasticsearch can't use it, so the combination would apply "
+                    "in neither search."
                 )
                 % {"name": rule.name}
             )

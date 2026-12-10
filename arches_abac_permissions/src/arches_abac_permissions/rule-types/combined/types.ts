@@ -9,4 +9,5 @@ export interface CombinedDefinition {
 export interface RuleOption {
     id: string;
     label: string;
+    disabled: boolean;
 }

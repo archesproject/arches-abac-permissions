@@ -1,5 +1,7 @@
+import json
 import uuid
 from unittest import mock
+from urllib.parse import urlencode
 
 from django.contrib.auth.models import Group, Permission, User
 from django.core.exceptions import ValidationError
@@ -154,7 +156,15 @@ class CombinedRuleTests(LifecycleTestCase):
             name="Elasticsearch",
             modulename="elasticsearch_rule.py",
             classname="ElasticsearchRule",
-            definition={"query_string": "term-filter=[]"},
+            definition={
+                "query_string": urlencode(
+                    {
+                        "resource-type-filter": json.dumps(
+                            [{"graphid": str(self.graph.pk), "inverted": False}]
+                        )
+                    }
+                )
+            },
         )
 
     def test_an_elasticsearch_rule_cannot_be_excluded(self):
@@ -169,6 +179,21 @@ class CombinedRuleTests(LifecycleTestCase):
     def test_an_elasticsearch_rule_can_be_included(self):
         searched = self.make_elasticsearch_rule()
         make_combined_rule("and", [self.active_rule.pk, searched.pk]).clean()
+
+    def test_an_elasticsearch_rule_needs_parts_elasticsearch_can_use(self):
+        searched = self.make_elasticsearch_rule()
+        nested = make_combined_rule("or", [searched.pk])
+        for part in (searched, nested):
+            with self.subTest(part=part.name):
+                rule = make_combined_rule("or", [self.active_rule.pk, part.pk])
+                with mock.patch.object(
+                    LifecycleStateRule, "get_elasticsearch_filter", return_value=None
+                ):
+                    with self.assertRaisesMessage(
+                        ValidationError,
+                        f"Rule {self.active_rule.name} can't be combined",
+                    ):
+                        rule.clean()
 
     def test_an_exclusion_edited_to_use_elasticsearch_matches_nothing(self):
         excluded = make_combined_rule("or", [self.draft_rule.pk])
