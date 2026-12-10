@@ -320,6 +320,12 @@ class CombinedSearchFilterTests(LifecycleTestCase):
                 self.assertIsNone(rule.get_elasticsearch_filter_for_rule())
                 self.assertFalse(rule.has_elasticsearch_filter_for_rule())
 
+    def test_a_missing_part_is_left_for_the_filter_to_report(self):
+        rule = make_combined_rule("or", [uuid.uuid4()])
+        self.assertTrue(rule.has_elasticsearch_filter_for_rule())
+        with self.assertRaises(ValidationError):
+            rule.get_elasticsearch_filter_for_rule()
+
     def test_an_empty_part_filter_leaves_the_combination_out(self):
         rule = make_combined_rule("and", [self.active.pk, self.draft.pk])
         with mock.patch.object(

@@ -78,6 +78,18 @@ class CombinedRule(InclusionRule):
         )
 
     @classmethod
+    def has_elasticsearch_filter(cls, inclusion_rule):
+        """Whether every rule it reaches has one. A broken definition is left for the filter to report."""
+        try:
+            rules = cls.load_rules(inclusion_rule.definition)
+        except ValidationError:
+            return True
+        return all(
+            rule.classname == cls.__name__ or rule.has_elasticsearch_filter_for_rule()
+            for rule in rules.values()
+        )
+
+    @classmethod
     def matches_resource(cls, inclusion_rule, resource):
         return combine_parts(
             inclusion_rule.definition,
