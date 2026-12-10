@@ -18,7 +18,7 @@ from arches.app.utils.response import JSONErrorResponse, JSONResponse
 from arches.app.views.api import APIBase
 from arches_abac_permissions.models import InclusionRule, InclusionRuleGroupPermission
 from arches_abac_permissions.permissions.arches_abac_permission_framework import (
-    restricting_search_filter,
+    restricting_elasticsearch_filter,
 )
 from arches_abac_permissions.rule_types import (
     ANONYMOUS_USERNAME,
@@ -92,10 +92,10 @@ def serialize_rule(rule):
     # None when Elasticsearch is off: no search to leave rules out of.
     in_es_search = None
     if getattr(settings, "ELASTICSEARCH_ENABLED", True):
-        in_es_search = rule.has_search_filter_for_rule()
+        in_es_search = rule.has_elasticsearch_filter_for_rule()
     if in_es_search:
         try:
-            in_es_search = restricting_search_filter(rule) is not None
+            in_es_search = restricting_elasticsearch_filter(rule) is not None
         except ValidationError as error:
             in_es_search = False
             problem = " ".join(error.messages)

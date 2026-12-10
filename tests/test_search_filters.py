@@ -12,7 +12,7 @@ from arches_abac_permissions.rules.lifecycle_state_rule import LifecycleStateRul
 from tests.test_inclusion_rules import (
     LifecycleTestCase,
     make_rule,
-    search_filter_raising,
+    elasticsearch_filter_raising,
 )
 
 FRAMEWORK_LOGGER = (
@@ -37,7 +37,7 @@ class PermissionSearchFilterTests(LifecycleTestCase):
         self.user = User.objects.create(username="searcher")
         self.user.groups.add(self.group)
         patch = mock.patch.object(
-            LifecycleStateRule, "get_search_filter", side_effect=lifecycle_filter
+            LifecycleStateRule, "get_elasticsearch_filter", side_effect=lifecycle_filter
         )
         patch.start()
         self.addCleanup(patch.stop)
@@ -59,13 +59,13 @@ class PermissionSearchFilterTests(LifecycleTestCase):
             classname="TileNodeValueRule",
             definition={},
         )
-        self.assertIsNone(rule.get_search_filter_for_rule())
+        self.assertIsNone(rule.get_elasticsearch_filter_for_rule())
 
     def test_adds_filters_of_rules_granting_read(self):
         active = self.make_lifecycle_rule()
         self.grant(active)
         self.assertEqual(
-            self.rule_clauses(), [dsl(active.get_search_filter_for_rule())]
+            self.rule_clauses(), [dsl(active.get_elasticsearch_filter_for_rule())]
         )
 
     def test_ignores_other_grants_and_rules(self):
@@ -88,7 +88,7 @@ class PermissionSearchFilterTests(LifecycleTestCase):
     def test_skips_an_empty_filter(self):
         self.grant(self.make_lifecycle_rule())
         with mock.patch.object(
-            LifecycleStateRule, "get_search_filter", return_value=Bool()
+            LifecycleStateRule, "get_elasticsearch_filter", return_value=Bool()
         ):
             self.assertEqual(self.rule_clauses(), [])
 
@@ -97,14 +97,14 @@ class PermissionSearchFilterTests(LifecycleTestCase):
         self.assertFalse(
             make_rule(
                 modulename="tile_node_value_rule.py", classname="TileNodeValueRule"
-            ).has_search_filter_for_rule()
+            ).has_elasticsearch_filter_for_rule()
         )
         with mock.patch.object(
             LifecycleStateRule,
-            "get_search_filter",
-            search_filter_raising(AssertionError("built the filter")),
+            "get_elasticsearch_filter",
+            elasticsearch_filter_raising(AssertionError("built the filter")),
         ):
-            self.assertTrue(rule.has_search_filter_for_rule())
+            self.assertTrue(rule.has_elasticsearch_filter_for_rule())
 
     def test_skips_a_filter_that_restricts_nothing_however_wrapped(self):
         self.grant(self.make_lifecycle_rule())
@@ -118,7 +118,9 @@ class PermissionSearchFilterTests(LifecycleTestCase):
             with (
                 self.subTest(label),
                 mock.patch.object(
-                    LifecycleStateRule, "get_search_filter", return_value=search_filter
+                    LifecycleStateRule,
+                    "get_elasticsearch_filter",
+                    return_value=search_filter,
                 ),
             ):
                 self.assertEqual(self.rule_clauses(), [])
@@ -129,7 +131,9 @@ class PermissionSearchFilterTests(LifecycleTestCase):
             with (
                 self.subTest(label),
                 mock.patch.object(
-                    LifecycleStateRule, "get_search_filter", return_value=search_filter
+                    LifecycleStateRule,
+                    "get_elasticsearch_filter",
+                    return_value=search_filter,
                 ),
             ):
                 self.assertEqual(self.rule_clauses(), [dsl(search_filter)])
@@ -138,7 +142,9 @@ class PermissionSearchFilterTests(LifecycleTestCase):
         self.grant(self.make_lifecycle_rule())
         with (
             mock.patch.object(
-                LifecycleStateRule, "get_search_filter", return_value={"term": {}}
+                LifecycleStateRule,
+                "get_elasticsearch_filter",
+                return_value={"term": {}},
             ),
             self.assertLogs(FRAMEWORK_LOGGER),
         ):

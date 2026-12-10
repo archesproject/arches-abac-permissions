@@ -14,7 +14,7 @@ from arches_abac_permissions.rules.lifecycle_state_rule import LifecycleStateRul
 from tests.test_inclusion_rules import (
     LifecycleTestCase,
     make_rule,
-    search_filter_raising,
+    elasticsearch_filter_raising,
 )
 from tests.test_search_filters import lifecycle_filter
 
@@ -130,7 +130,7 @@ class RuleApiTests(ApiTestCase):
 
     @mock.patch.object(
         LifecycleStateRule,
-        "get_search_filter",
+        "get_elasticsearch_filter",
         classmethod(lambda cls, inclusion_rule: lifecycle_filter(inclusion_rule)),
     )
     def test_rules_say_whether_search_uses_them(self):
@@ -164,8 +164,8 @@ class RuleApiTests(ApiTestCase):
         rule = self.create_rule()
         with mock.patch.object(
             LifecycleStateRule,
-            "get_search_filter",
-            search_filter_raising(ValidationError("The search no longer runs.")),
+            "get_elasticsearch_filter",
+            elasticsearch_filter_raising(ValidationError("The search no longer runs.")),
         ):
             listed = self.client.get(reverse("abac_rules")).json()["rules"]
         self.assertEqual(
@@ -178,8 +178,8 @@ class RuleApiTests(ApiTestCase):
         with (
             mock.patch.object(
                 LifecycleStateRule,
-                "get_search_filter",
-                search_filter_raising(RuntimeError("broken")),
+                "get_elasticsearch_filter",
+                elasticsearch_filter_raising(RuntimeError("broken")),
             ),
             self.assertLogs("arches_abac_permissions.views"),
         ):

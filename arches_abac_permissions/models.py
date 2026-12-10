@@ -65,7 +65,7 @@ class InclusionRule(models.Model):
         return None
 
     @classmethod
-    def get_search_filter(cls, inclusion_rule):
+    def get_elasticsearch_filter(cls, inclusion_rule):
         """
         Return an Elasticsearch filter on the resources index matching
         exactly the resources this rule matches, or None if the rule can't be
@@ -75,11 +75,11 @@ class InclusionRule(models.Model):
         return None
 
     @classmethod
-    def has_search_filter(cls, inclusion_rule):
+    def has_elasticsearch_filter(cls, inclusion_rule):
         """Whether the rule type provides an Elasticsearch filter, without building it."""
         return (
-            cls.get_search_filter.__func__
-            is not InclusionRule.get_search_filter.__func__
+            cls.get_elasticsearch_filter.__func__
+            is not InclusionRule.get_elasticsearch_filter.__func__
         )
 
     def clean(self):
@@ -119,11 +119,11 @@ class InclusionRule(models.Model):
     def get_matching_resources(self):
         return self.get_class_module().get_matching_resources(self)
 
-    def has_search_filter_for_rule(self):
-        return self.get_class_module().has_search_filter(self)
+    def has_elasticsearch_filter_for_rule(self):
+        return self.get_class_module().has_elasticsearch_filter(self)
 
-    def get_search_filter_for_rule(self):
-        return self.get_class_module().get_search_filter(self)
+    def get_elasticsearch_filter_for_rule(self):
+        return self.get_class_module().get_elasticsearch_filter(self)
 
     def get_index_sql_for_rule(self):
         return self.get_class_module().get_index_sql(self)
