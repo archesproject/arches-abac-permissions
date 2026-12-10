@@ -149,6 +149,35 @@ class CombinedRuleTests(LifecycleTestCase):
         with self.assertRaisesMessage(ValidationError, "can't be part of"):
             rule.matches_resource(self.matching)
 
+    def make_elasticsearch_rule(self):
+        return make_rule(
+            name="Elasticsearch",
+            modulename="elasticsearch_rule.py",
+            classname="ElasticsearchRule",
+            definition={"query_string": "term-filter=[]"},
+        )
+
+    def test_an_elasticsearch_rule_cannot_be_excluded(self):
+        searched = self.make_elasticsearch_rule()
+        wrapped = make_combined_rule("or", [searched.pk])
+        for exclude in (searched, wrapped):
+            with self.subTest(exclude=exclude.name):
+                rule = make_combined_rule("or", [self.active_rule.pk], [exclude.pk])
+                with self.assertRaisesMessage(ValidationError, "can't be excluded"):
+                    rule.clean()
+
+    def test_an_elasticsearch_rule_can_be_included(self):
+        searched = self.make_elasticsearch_rule()
+        make_combined_rule("and", [self.active_rule.pk, searched.pk]).clean()
+
+    def test_an_exclusion_edited_to_use_elasticsearch_matches_nothing(self):
+        excluded = make_combined_rule("or", [self.draft_rule.pk])
+        rule = make_combined_rule("or", [self.active_rule.pk], [excluded.pk])
+        excluded.definition["rule_ids"].append(str(self.make_elasticsearch_rule().pk))
+        excluded.save()
+        with self.assertRaisesMessage(ValidationError, "can't be excluded"):
+            rule.matches_resource(self.matching)
+
     def test_each_part_is_evaluated_once(self):
         # Each level includes the one below twice, directly and through a wrapper.
         rule = make_combined_rule("or", [self.active_rule.pk])

@@ -20,6 +20,7 @@ import type {
 import type { Rule } from "@/arches_abac_permissions/types";
 
 const DEFAULT_OPERATOR: CombinedOperator = "or";
+const ELASTICSEARCH_RULE_TYPE = "elasticsearch";
 const INPUT_ID = "abac-combined";
 
 const { $gettext } = useGettext();
@@ -40,6 +41,11 @@ const combination = computed(
 );
 const ruleOptions = computed((): RuleOption[] =>
     rules.value.map(({ id, name }) => ({ id, label: name })),
+);
+const excludeOptions = computed((): RuleOption[] =>
+    rules.value
+        .filter((rule) => rule.rule_type !== ELASTICSEARCH_RULE_TYPE)
+        .map(({ id, name }) => ({ id, label: name })),
 );
 const operatorOptions = computed(
     (): { value: CombinedOperator; label: string }[] => [
@@ -113,7 +119,7 @@ async function loadRules(): Promise<void> {
                 option-value="id"
                 :input-id="`${INPUT_ID}-exclude`"
                 :model-value="combination.exclude_rule_ids"
-                :options="ruleOptions"
+                :options="excludeOptions"
                 :loading="isLoading"
                 :filter="true"
                 :placeholder="$gettext('Optional')"

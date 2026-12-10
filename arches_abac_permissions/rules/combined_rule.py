@@ -142,6 +142,7 @@ class CombinedRule(InclusionRule):
                     check_definition(rule.definition)
                     wanted |= {str(pk) for pk in rule_ids_in(rule.definition)}
             wanted -= rules.keys()
+        check_exclusions(definition, rules)
         return rules
 
     class Meta:
@@ -159,6 +160,33 @@ def check_definition(definition):
             raise ValidationError(_("'%s' must be a list.") % key)
     if not definition.get("rule_ids"):
         raise ValidationError(_("A combined rule needs at least one rule."))
+
+
+def check_exclusions(definition, rules, excluded=False, seen=None):
+    """
+    Refuse an Elasticsearch rule reached through an exclusion: while the search
+    index is rebuilt it matches nothing, so it would exclude nothing.
+    """
+    seen = set() if seen is None else seen
+    parts = [(pk, excluded) for pk in definition["rule_ids"]]
+    parts += [(pk, True) for pk in definition.get("exclude_rule_ids", [])]
+    for pk, part_excluded in parts:
+        if (str(pk), part_excluded) in seen:
+            continue
+        seen.add((str(pk), part_excluded))
+        rule = rules[str(pk)]
+        if rule.classname == CombinedRule.__name__:
+            check_exclusions(rule.definition, rules, part_excluded, seen)
+            continue
+        rule_type = get_rule_type_for_rule(rule.modulename, rule.classname)
+        if part_excluded and rule_type.requires_elasticsearch:
+            raise ValidationError(
+                _(
+                    "Rule %(name)s uses Elasticsearch, so it can't be excluded: "
+                    "it would exclude nothing while the search index is rebuilt."
+                )
+                % {"name": rule.name}
+            )
 
 
 def rule_ids_in(definition):
