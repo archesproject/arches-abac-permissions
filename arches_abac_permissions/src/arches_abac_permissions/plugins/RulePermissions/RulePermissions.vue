@@ -294,13 +294,21 @@ async function loadData(): Promise<void> {
         <template v-else>
             <Message
                 v-if="bothSearches"
+                class="both-searches-warning"
                 severity="warn"
             >
-                {{
-                    $gettext(
-                        "Elasticsearch search and arches-search are both turned on, and not every rule applies to both. Rules marked Not in Elasticsearch don't apply on the search page.",
-                    )
-                }}
+                <div class="both-searches-lines">
+                    <span>{{
+                        $gettext(
+                            "Elasticsearch and arches-search are both turned on. Not every rule can apply to both search types, and results may differ.",
+                        )
+                    }}</span>
+                    <span>{{
+                        $gettext(
+                            "Rules marked Not in Elasticsearch will not apply to the default search page.",
+                        )
+                    }}</span>
+                </div>
             </Message>
             <div class="mode-bar">
                 <span
@@ -401,6 +409,17 @@ async function loadData(): Promise<void> {
     --p-toggleswitch-height: 2rem;
     --p-toggleswitch-handle-size: 1.6rem;
     --p-toggleswitch-gap: 0.2rem;
+}
+
+.rule-permissions .both-searches-warning {
+    --p-message-text-font-size: 1.4rem;
+    --p-message-content-padding: 0.8rem 1.2rem;
+}
+
+.rule-permissions .both-searches-warning .both-searches-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
 }
 
 .rule-permissions .p-button,
