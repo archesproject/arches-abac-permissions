@@ -33,6 +33,22 @@ def _values(node, key):
     return found
 
 
+def _is_blank(value):
+    """Whether an operand value is empty however it is wrapped: None, blank text, or only blanks."""
+    if value is None:
+        return True
+    if isinstance(value, str):
+        return not value.strip()
+    if isinstance(value, list):
+        return all(_is_blank(item) for item in value)
+    if isinstance(value, dict):
+        # A language's entry, {"value": ..., "direction": ...}, is blank by its value alone.
+        if "value" in value:
+            return _is_blank(value["value"])
+        return all(_is_blank(item) for item in value.values())
+    return False
+
+
 def _has_clause(group):
     """Whether a query group, or a group nested under it, has a clause."""
     if not isinstance(group, dict):
@@ -106,17 +122,11 @@ class SearchRule(InclusionRule):
             )
         for operands in _values(query, "operands"):
             for operand in operands:
-                values = _values(operand, "value")
-                texts = [value for value in values if isinstance(value, str)]
-                blank_text = bool(texts) and all(not text.strip() for text in texts)
-                blank_list = any(
-                    isinstance(value, list)
-                    and all(
-                        isinstance(item, str) and not item.strip() for item in value
-                    )
-                    for value in values
-                )
-                if blank_text or blank_list:
+                if (
+                    isinstance(operand, dict)
+                    and "value" in operand
+                    and _is_blank(operand["value"])
+                ):
                     raise ValidationError(
                         _("A search rule's query can't have an empty value.")
                     )

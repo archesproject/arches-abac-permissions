@@ -14,7 +14,7 @@ from arches_abac_permissions.models import InclusionRule, InclusionRuleGroupPerm
 from arches_abac_permissions.permissions.arches_abac_permission_framework import (
     ArchesAbacPermissionFramework,
 )
-from arches_abac_permissions.rules.search_rule import SearchRule
+from arches_abac_permissions.rules.search_rule import SearchRule, _is_blank
 from tests.test_inclusion_rules import LifecycleTestCase, make_rule
 
 ARCHES_SEARCH_INSTALLED = SearchRule.rule_type.available
@@ -293,8 +293,19 @@ class SearchRuleTests(LifecycleTestCase):
                     rule.clean()
                 self.assertIn("definition", cm.exception.message_dict)
 
-    def test_empty_and_blank_lists_are_refused(self):
-        for value in ([], [""], [" ", ""]):
+    def test_blank_values_are_refused_however_wrapped(self):
+        # arches-search matches every resource for some of these.
+        for value in (
+            None,
+            [],
+            [""],
+            [" ", ""],
+            [None],
+            [None, ""],
+            {"en": ""},
+            {"url": "", "url_label": ""},
+            [{"labels": []}],
+        ):
             with self.subTest(value=value):
                 rule = self.make_search_rule(
                     {
@@ -307,6 +318,11 @@ class SearchRuleTests(LifecycleTestCase):
                     ValidationError, "can't have an empty value"
                 ):
                     rule.clean()
+
+    def test_values_that_only_look_blank_are_kept(self):
+        for value in (False, 0, [0], {"url": "https://example.org", "url_label": ""}):
+            with self.subTest(value=value):
+                self.assertFalse(_is_blank(value))
 
     def test_a_value_blank_in_other_languages_is_kept(self):
         query = with_operand_value(
