@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from "vue";
 import { useGettext } from "vue3-gettext";
 
 import ConfirmDialog from "openvue/confirmdialog";
+import Message from "openvue/message";
 import ProgressSpinner from "openvue/progressspinner";
 import Toast from "openvue/toast";
 import { useConfirm } from "openvue/useconfirm";
@@ -50,6 +51,7 @@ const toast = useToast();
 const rules = ref<Rule[]>([]);
 const groups = ref<Group[]>([]);
 const ruleTypes = ref<RuleTypeInfo[]>([]);
+const bothSearches = ref(false);
 const isLoading = ref(true);
 const isSaving = ref(false);
 const showAddGroup = ref(false);
@@ -269,7 +271,8 @@ async function loadData(): Promise<void> {
         ]);
         rules.value = sortRules(loadedRules);
         groups.value = sortGroups(loadedGroups);
-        ruleTypes.value = loadedTypes;
+        ruleTypes.value = loadedTypes.rule_types;
+        bothSearches.value = loadedTypes.both_searches;
     } catch (error) {
         showError($gettext("Unable to load rule permissions"), error);
     } finally {
@@ -289,6 +292,24 @@ async function loadData(): Promise<void> {
             <ProgressSpinner :aria-label="$gettext('Loading')" />
         </div>
         <template v-else>
+            <Message
+                v-if="bothSearches"
+                class="both-searches-warning"
+                severity="warn"
+            >
+                <div class="both-searches-lines">
+                    <span>{{
+                        $gettext(
+                            "Elasticsearch and arches-search are both turned on. Not every rule can apply to both search types, and results may differ.",
+                        )
+                    }}</span>
+                    <span>{{
+                        $gettext(
+                            "Rules marked Not in Elasticsearch will not apply to the default search page.",
+                        )
+                    }}</span>
+                </div>
+            </Message>
             <div class="mode-bar">
                 <span
                     id="abac-mode-label"
@@ -388,6 +409,17 @@ async function loadData(): Promise<void> {
     --p-toggleswitch-height: 2rem;
     --p-toggleswitch-handle-size: 1.6rem;
     --p-toggleswitch-gap: 0.2rem;
+}
+
+.rule-permissions .both-searches-warning {
+    --p-message-text-font-size: 1.4rem;
+    --p-message-content-padding: 0.8rem 1.2rem;
+}
+
+.rule-permissions .both-searches-warning .both-searches-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
 }
 
 .rule-permissions .p-button,

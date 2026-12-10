@@ -28,6 +28,15 @@ from arches_abac_permissions.rules.queryset_rule import QuerySetRule
 from arches_abac_permissions.rules.search_rule import SearchRule
 
 
+def elasticsearch_filter_raising(error):
+    """A get_elasticsearch_filter that raises, patched in as a real classmethod."""
+
+    def get_elasticsearch_filter(cls, inclusion_rule):
+        raise error
+
+    return classmethod(get_elasticsearch_filter)
+
+
 def make_rule(name="rule", **kwargs):
     kwargs.setdefault("definition", {})
     return InclusionRule.objects.create(name=name, **kwargs)

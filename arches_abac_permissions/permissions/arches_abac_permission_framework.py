@@ -44,10 +44,11 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
     ``user_can_edit_resource``, ``user_can_delete_resource``,
     ``has_group_perm``), in ``get_permitted_resourceinstance_ids``, which drives
     ``filter_resource_queryset`` and so SQL-based search such as arches-search,
-    and in ``get_filtered_instances``
+    in ``get_filtered_instances``
     (read access only), which drives map tiles, related resources and the geo
-    and resource listing APIs. Elasticsearch results are not yet filtered by
-    rules.
+    and resource listing APIs, and in ``get_permission_search_filter``, which
+    drives Elasticsearch search for the rules that can be expressed there (see
+    ``InclusionRule.get_elasticsearch_filter``).
     """
 
     def __init__(self):
@@ -202,9 +203,14 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
         )
 
     def get_permission_search_filter(self, user: User) -> Bool:
-        # TODO: OR in an ABAC-derived search filter once rule evaluation
-        # exists.
-        return super().get_permission_search_filter(user)
+        has_access = Bool().should(super().get_permission_search_filter(user))
+        for rule in self.get_granted_rules(user, "models.view_resourceinstance"):
+            search_filter = self.evaluate_rule(
+                rule, restricting_elasticsearch_filter, default=None
+            )
+            if search_filter is not None:
+                has_access.should(search_filter)
+        return Bool().filter(has_access)
 
     def get_perms(
         self, user_or_group: User | Group, obj: ResourceInstance
@@ -212,3 +218,37 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
         perms = super().get_perms(user_or_group, obj)
         abac_perms = self.get_abac_perms(user_or_group, obj)
         return perms + sorted(abac_perms.difference(perms))
+
+
+def restricting_elasticsearch_filter(rule):
+    """The rule's Elasticsearch filter, or None when it has none or restricts nothing."""
+    search_filter = rule.get_elasticsearch_filter_for_rule()
+    if search_filter is None or not has_elasticsearch_clauses(search_filter):
+        return None
+    return search_filter
+
+
+def has_elasticsearch_clauses(search_filter):
+    """Whether the filter restricts anything: Elasticsearch matches every document for an empty bool, however deeply it is wrapped."""
+    return not matches_everything_in_elasticsearch_doc(search_filter.dsl)
+
+
+def matches_everything_in_elasticsearch_doc(dsl):
+    """Whether Elasticsearch would return every document for this query."""
+    if "match_all" in dsl:
+        return True
+    if "nested" in dsl:
+        return matches_everything_in_elasticsearch_doc(dsl["nested"]["query"])
+    if "bool" not in dsl:
+        return False
+    clauses = dsl["bool"]
+    if clauses.get("must_not"):
+        return False
+    required = clauses.get("filter", []) + clauses.get("must", [])
+    if not all(matches_everything_in_elasticsearch_doc(clause) for clause in required):
+        return False
+    should = clauses.get("should", [])
+    # Without other clauses, or with a minimum set, one should clause must match.
+    if should and (not required or clauses.get("minimum_should_match")):
+        return any(matches_everything_in_elasticsearch_doc(clause) for clause in should)
+    return True

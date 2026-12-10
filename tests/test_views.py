@@ -1,14 +1,22 @@
 import json
 import uuid
-from unittest import skipIf, skipUnless
+from unittest import mock, skipIf, skipUnless
 
 from django.apps import apps
 from django.contrib.auth.models import Group, Permission, User
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 
+from arches.app.models.system_settings import settings
 from arches_abac_permissions.models import InclusionRule, InclusionRuleGroupPermission
-from tests.test_inclusion_rules import LifecycleTestCase, make_rule
+from arches_abac_permissions.rules.lifecycle_state_rule import LifecycleStateRule
+from tests.test_inclusion_rules import (
+    LifecycleTestCase,
+    make_rule,
+    elasticsearch_filter_raising,
+)
+from tests.test_search_filters import lifecycle_filter
 
 
 class ApiTestCase(LifecycleTestCase):
@@ -120,6 +128,67 @@ class RuleApiTests(ApiTestCase):
         self.assertEqual(self.send("delete", url).status_code, 404)
         self.assertTrue(InclusionRule.objects.filter(pk=rule.pk).exists())
 
+    @mock.patch.object(
+        LifecycleStateRule,
+        "get_elasticsearch_filter",
+        classmethod(lambda cls, inclusion_rule: lifecycle_filter(inclusion_rule)),
+    )
+    def test_rules_say_whether_search_uses_them(self):
+        searchable = self.create_rule()
+        unsearchable = make_rule(
+            modulename="tile_node_value_rule.py", classname="TileNodeValueRule"
+        )
+        listed = {
+            rule["id"]: rule["in_es_search"]
+            for rule in self.client.get(reverse("abac_rules")).json()["rules"]
+        }
+        self.assertEqual(
+            listed,
+            {
+                searchable["id"]: True,
+                str(unsearchable.pk): False,
+            },
+        )
+
+    def test_no_elasticsearch_warnings_without_elasticsearch(self):
+        rule = make_rule(
+            modulename="tile_node_value_rule.py", classname="TileNodeValueRule"
+        )
+        with mock.patch.object(settings, "ELASTICSEARCH_ENABLED", False, create=True):
+            listed = self.client.get(reverse("abac_rules")).json()["rules"]
+        self.assertEqual(
+            [(r["id"], r["in_es_search"]) for r in listed], [(str(rule.pk), None)]
+        )
+
+    def test_rules_say_why_they_grant_nothing(self):
+        rule = self.create_rule()
+        with mock.patch.object(
+            LifecycleStateRule,
+            "get_elasticsearch_filter",
+            elasticsearch_filter_raising(ValidationError("The search no longer runs.")),
+        ):
+            listed = self.client.get(reverse("abac_rules")).json()["rules"]
+        self.assertEqual(
+            [(r["id"], r["in_es_search"], r["problem"]) for r in listed],
+            [(rule["id"], False, "The search no longer runs.")],
+        )
+
+    def test_rules_log_why_they_cannot_be_evaluated(self):
+        rule = self.create_rule()
+        with (
+            mock.patch.object(
+                LifecycleStateRule,
+                "get_elasticsearch_filter",
+                elasticsearch_filter_raising(RuntimeError("broken")),
+            ),
+            self.assertLogs("arches_abac_permissions.views"),
+        ):
+            listed = self.client.get(reverse("abac_rules")).json()["rules"]
+        self.assertEqual(
+            [(r["id"], r["problem"]) for r in listed],
+            [(rule["id"], "The rule can't be evaluated.")],
+        )
+
     def test_update_replaces_grants(self):
         other = Group.objects.create(name="Other")
         created = self.create_rule()
@@ -203,6 +272,27 @@ class ReferenceDataApiTests(ApiTestCase):
             expected.append("resource_set")
         expected += ["spatial", "tile_node_value"]
         self.assertEqual([t["key"] for t in types], expected)
+
+    def test_both_searches(self):
+        is_installed = apps.is_installed
+        for es_enabled, search_installed, expected in (
+            (True, True, True),
+            (True, False, False),
+            (False, True, False),
+        ):
+            with (
+                self.subTest(es=es_enabled, arches_search=search_installed),
+                mock.patch.object(settings, "ELASTICSEARCH_ENABLED", es_enabled),
+                mock.patch.object(
+                    apps,
+                    "is_installed",
+                    side_effect=lambda name, installed=search_installed: (
+                        installed if name == "arches_search" else is_installed(name)
+                    ),
+                ),
+            ):
+                response = self.client.get(reverse("abac_rule_types")).json()
+                self.assertIs(response["both_searches"], expected)
 
     def test_resource_sets(self):
         response = self.client.get(reverse("abac_resource_sets"))
