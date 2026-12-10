@@ -12,9 +12,13 @@ import type {
 
 const api = vi.hoisted(() => ({ fetchSavedSearches: vi.fn() }));
 const toastAdd = vi.hoisted(() => vi.fn());
+const confirmRequire = vi.hoisted(() => vi.fn());
 
 vi.mock("@/arches_abac_permissions/rule-types/search/api.ts", () => api);
 vi.mock("openvue/usetoast", () => ({ useToast: () => ({ add: toastAdd }) }));
+vi.mock("openvue/useconfirm", () => ({
+    useConfirm: () => ({ require: confirmRequire }),
+}));
 
 // The shared setup's $gettext returns the msgid as is; this one fills in
 // %{...} and HTML-escapes the values unless asked not to, as vue3-gettext does.
@@ -35,7 +39,14 @@ vi.mock("vue3-gettext", () => ({
 
 const SelectStub = {
     name: "Select",
-    props: ["modelValue", "options", "loading", "disabled", "emptyMessage"],
+    props: [
+        "modelValue",
+        "options",
+        "loading",
+        "disabled",
+        "placeholder",
+        "emptyMessage",
+    ],
     emits: ["update:modelValue"],
     template: "<div class='select-stub' />",
 };
@@ -198,10 +209,59 @@ describe("SearchRuleForm", () => {
                 detail: "offline",
             }),
         );
-        expect(select(wrapper).props("emptyMessage")).toBe(
+        // Disabled, the Select shows its placeholder, not its empty message.
+        expect(select(wrapper).props("disabled")).toBe(true);
+        expect(select(wrapper).props("placeholder")).toBe(
             "Saved searches couldn't be loaded",
         );
-        expect(select(wrapper).props("disabled")).toBe(true);
+    });
+
+    it("asks before a saved search replaces the query", async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout"] });
+        const wrapper = mountForm({ advanced_search_query: QUERY });
+        await flushPromises();
+        select(wrapper).vm.$emit("update:modelValue", "shared-1");
+        await flushPromises();
+        expect(confirmRequire).toHaveBeenCalledOnce();
+        expect(JSON.parse(textarea(wrapper).value)).toEqual(QUERY);
+        confirmRequire.mock.calls[0][0].accept();
+        await vi.advanceTimersByTimeAsync(1000);
+        vi.useRealTimers();
+        await flushPromises();
+        expect(JSON.parse(textarea(wrapper).value).graph_slug).toBe("abbey");
+    });
+
+    it("keeps the query when replacing it is cancelled", async () => {
+        const wrapper = mountForm({ advanced_search_query: QUERY });
+        await flushPromises();
+        select(wrapper).vm.$emit("update:modelValue", "shared-1");
+        await flushPromises();
+        confirmRequire.mock.calls[0][0].reject();
+        await flushPromises();
+        expect(JSON.parse(textarea(wrapper).value)).toEqual(QUERY);
+        expect(lastDefinition(wrapper)).toEqual({
+            advanced_search_query: QUERY,
+        });
+        expect(select(wrapper).props("modelValue")).toBeNull();
+    });
+
+    it("drops a copy when another rule is opened while it waits", async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout"] });
+        const wrapper = mountForm({});
+        await flushPromises();
+        select(wrapper).vm.$emit("update:modelValue", "shared-1");
+        await flushPromises();
+        await wrapper.setProps({
+            modelValue: { advanced_search_query: QUERY },
+        });
+        await vi.advanceTimersByTimeAsync(1000);
+        vi.useRealTimers();
+        await flushPromises();
+        expect(lastDefinition(wrapper)).toEqual({
+            advanced_search_query: QUERY,
+        });
+        expect(JSON.parse(textarea(wrapper).value)).toEqual(QUERY);
+        expect(textarea(wrapper).disabled).toBe(false);
     });
 
     it("shows a saved query as formatted JSON", () => {

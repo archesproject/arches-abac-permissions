@@ -1,9 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, toRaw, watch, watchEffect } from "vue";
+import {
+    computed,
+    nextTick,
+    onBeforeUnmount,
+    ref,
+    toRaw,
+    watch,
+    watchEffect,
+} from "vue";
 import { useGettext } from "vue3-gettext";
 
 import Select from "openvue/select";
 import Textarea from "openvue/textarea";
+import { useConfirm } from "openvue/useconfirm";
 import { useToast } from "openvue/usetoast";
 
 import {
@@ -18,6 +27,7 @@ import {
 import { getRuleQuery } from "@/arches_abac_permissions/rule-types/search/saved-search.ts";
 
 import type {
+    AdvancedSearchQuery,
     SavedSearch,
     SearchDefinition,
 } from "@/arches_abac_permissions/rule-types/search/types";
@@ -34,6 +44,7 @@ const definition = defineModel<Partial<SearchDefinition>>({
 
 const { $gettext } = useGettext();
 const toast = useToast();
+const confirm = useConfirm();
 
 const mySavedSearches = ref<SavedSearch[]>([]);
 const sharedSavedSearches = ref<SavedSearch[]>([]);
@@ -44,6 +55,9 @@ const queryText = ref("");
 const queryError = ref("");
 const isCopyingQuery = ref(false);
 let emittedDefinition: Partial<SearchDefinition> | undefined;
+// Bumped when the form moves to another rule, so a copy still waiting on its
+// delay doesn't land in that rule.
+let copyGeneration = 0;
 
 const savedSearchGroups = computed(() =>
     [
@@ -72,10 +86,11 @@ const savedSearchGroups = computed(() =>
     ].filter((group) => group.items.length > 0),
 );
 
-const savedSearchesEmptyMessage = computed(() =>
+// A disabled Select shows its placeholder, never its empty message.
+const savedSearchesPlaceholder = computed(() =>
     savedSearchesError.value
         ? $gettext("Saved searches couldn't be loaded")
-        : $gettext("You have no saved searches"),
+        : $gettext("Select a saved search…"),
 );
 
 // The form is reused when another rule is selected, so reload the text
@@ -86,6 +101,7 @@ watch(
         if (toRaw(current) === emittedDefinition) {
             return;
         }
+        cancelCopy();
         const query = current.advanced_search_query;
         queryText.value = query ? JSON.stringify(query, null, 2) : "";
         queryError.value = "";
@@ -94,6 +110,8 @@ watch(
 );
 
 watchEffect(loadSavedSearches);
+
+onBeforeUnmount(cancelCopy);
 
 async function loadSavedSearches(): Promise<void> {
     try {
@@ -139,9 +157,44 @@ async function onSavedSearchChange(
         return;
     }
     selectedSavedSearchId.value = savedSearchId;
+    if (!queryText.value.trim()) {
+        await copySavedSearch(query);
+        return;
+    }
+    confirm.require({
+        header: $gettext("Replace the query?"),
+        message: $gettext(
+            "Copying this saved search replaces the query you have now.",
+        ),
+        icon: "fa fa-exclamation-triangle",
+        acceptProps: { label: $gettext("Replace") },
+        rejectProps: { label: $gettext("Cancel"), severity: "secondary" },
+        accept: () => copySavedSearch(query),
+        reject: clearUnusedSelection,
+        onHide: clearUnusedSelection,
+    });
+}
+
+function clearUnusedSelection(): void {
+    if (!isCopyingQuery.value) {
+        selectedSavedSearchId.value = null;
+    }
+}
+
+function cancelCopy(): void {
+    copyGeneration += 1;
+    isCopyingQuery.value = false;
+    selectedSavedSearchId.value = null;
+}
+
+async function copySavedSearch(query: AdvancedSearchQuery): Promise<void> {
+    const generation = ++copyGeneration;
     queryText.value = "";
     isCopyingQuery.value = true;
     await new Promise((resolve) => setTimeout(resolve, COPY_DELAY_MS));
+    if (generation !== copyGeneration) {
+        return;
+    }
     queryText.value = JSON.stringify(query, null, 2);
     queryError.value = "";
     emitDefinition({ advanced_search_query: query });
@@ -204,8 +257,8 @@ function onQueryInput(text: string | undefined): void {
             :loading="isLoadingSavedSearches"
             :disabled="savedSearchesError"
             :filter="true"
-            :placeholder="$gettext('Select a saved search…')"
-            :empty-message="savedSearchesEmptyMessage"
+            :placeholder="savedSearchesPlaceholder"
+            :empty-message="$gettext('You have no saved searches')"
             :aria-describedby="SAVED_SEARCH_HELP_ID"
             @update:model-value="onSavedSearchChange"
         />
