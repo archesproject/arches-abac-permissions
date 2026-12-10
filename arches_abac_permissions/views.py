@@ -275,7 +275,9 @@ class RuleTypesView(SuperuserAPIView):
                     }
                     for rule_type in get_rule_types().values()
                     if rule_type.available
-                ]
+                ],
+                "both_searches": getattr(settings, "ELASTICSEARCH_ENABLED", True)
+                and apps.is_installed("arches_search"),
             }
         )
 

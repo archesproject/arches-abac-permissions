@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watchEffect } from "vue";
 import { useGettext } from "vue3-gettext";
 
 import ConfirmDialog from "openvue/confirmdialog";
+import Message from "openvue/message";
 import ProgressSpinner from "openvue/progressspinner";
 import Toast from "openvue/toast";
 import { useConfirm } from "openvue/useconfirm";
@@ -50,6 +51,7 @@ const toast = useToast();
 const rules = ref<Rule[]>([]);
 const groups = ref<Group[]>([]);
 const ruleTypes = ref<RuleTypeInfo[]>([]);
+const bothSearches = ref(false);
 const isLoading = ref(true);
 const isSaving = ref(false);
 const showAddGroup = ref(false);
@@ -269,7 +271,8 @@ async function loadData(): Promise<void> {
         ]);
         rules.value = sortRules(loadedRules);
         groups.value = sortGroups(loadedGroups);
-        ruleTypes.value = loadedTypes;
+        ruleTypes.value = loadedTypes.rule_types;
+        bothSearches.value = loadedTypes.both_searches;
     } catch (error) {
         showError($gettext("Unable to load rule permissions"), error);
     } finally {
@@ -289,6 +292,16 @@ async function loadData(): Promise<void> {
             <ProgressSpinner :aria-label="$gettext('Loading')" />
         </div>
         <template v-else>
+            <Message
+                v-if="bothSearches"
+                severity="warn"
+            >
+                {{
+                    $gettext(
+                        "Elasticsearch search and arches-search are both turned on, and not every rule applies to both. Rules marked Not in Elasticsearch don't apply on the search page.",
+                    )
+                }}
+            </Message>
             <div class="mode-bar">
                 <span
                     id="abac-mode-label"

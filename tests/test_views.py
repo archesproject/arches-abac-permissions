@@ -273,6 +273,27 @@ class ReferenceDataApiTests(ApiTestCase):
         expected += ["spatial", "tile_node_value"]
         self.assertEqual([t["key"] for t in types], expected)
 
+    def test_both_searches(self):
+        is_installed = apps.is_installed
+        for es_enabled, search_installed, expected in (
+            (True, True, True),
+            (True, False, False),
+            (False, True, False),
+        ):
+            with (
+                self.subTest(es=es_enabled, arches_search=search_installed),
+                mock.patch.object(settings, "ELASTICSEARCH_ENABLED", es_enabled),
+                mock.patch.object(
+                    apps,
+                    "is_installed",
+                    side_effect=lambda name, installed=search_installed: (
+                        installed if name == "arches_search" else is_installed(name)
+                    ),
+                ),
+            ):
+                response = self.client.get(reverse("abac_rule_types")).json()
+                self.assertIs(response["both_searches"], expected)
+
     def test_resource_sets(self):
         response = self.client.get(reverse("abac_resource_sets"))
         self.assertEqual(response.status_code, 200)

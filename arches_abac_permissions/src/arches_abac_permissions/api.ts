@@ -61,9 +61,10 @@ export const updateRule = (ruleId: string, payload: unknown) =>
 export const deleteRule = (ruleId: string) =>
     request<void>(arches.urls.abac_rule(ruleId), "DELETE");
 
-export const fetchRuleTypes = async () =>
-    (await request<{ rule_types: RuleTypeInfo[] }>(arches.urls.abac_rule_types))
-        .rule_types;
+export const fetchRuleTypes = () =>
+    request<{ rule_types: RuleTypeInfo[]; both_searches: boolean }>(
+        arches.urls.abac_rule_types,
+    );
 
 export const fetchGroups = async () =>
     (await request<{ groups: Group[] }>(arches.urls.abac_groups)).groups;
