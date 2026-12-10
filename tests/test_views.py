@@ -16,7 +16,6 @@ from tests.test_inclusion_rules import (
     make_rule,
     elasticsearch_filter_raising,
 )
-from tests.test_search_filters import lifecycle_filter
 
 
 class ApiTestCase(LifecycleTestCase):
@@ -128,11 +127,6 @@ class RuleApiTests(ApiTestCase):
         self.assertEqual(self.send("delete", url).status_code, 404)
         self.assertTrue(InclusionRule.objects.filter(pk=rule.pk).exists())
 
-    @mock.patch.object(
-        LifecycleStateRule,
-        "get_elasticsearch_filter",
-        classmethod(lambda cls, inclusion_rule: lifecycle_filter(inclusion_rule)),
-    )
     def test_rules_say_whether_search_uses_them(self):
         searchable = self.create_rule()
         unsearchable = make_rule(
