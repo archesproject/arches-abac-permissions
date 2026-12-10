@@ -184,6 +184,26 @@ class RuleApiTests(ApiTestCase):
             [(rule["id"], "The rule can't be evaluated.")],
         )
 
+    def test_combined_rule_round_trip(self):
+        part = self.create_rule()
+        combined = {"operator": "or", "rule_ids": [part["id"]]}
+        created = self.create_rule(rule_type="combined", definition=combined)
+        self.assertEqual(created["definition"], {**combined, "exclude_rule_ids": []})
+        url = reverse("abac_rule", args=[created["id"]])
+        including_itself = {"operator": "or", "rule_ids": [created["id"]]}
+        response = self.send(
+            "put",
+            url,
+            self.payload(rule_type="combined", definition=including_itself),
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("cannot include itself", response.json()["message"])
+        malformed = {"operator": "xor", "rule_ids": [part["id"]]}
+        response = self.send(
+            "put", url, self.payload(rule_type="combined", definition=malformed)
+        )
+        self.assertEqual(response.status_code, 400)
+
     def test_update_replaces_grants(self):
         other = Group.objects.create(name="Other")
         created = self.create_rule()
@@ -213,6 +233,26 @@ class RuleApiTests(ApiTestCase):
         self.assertEqual(self.send("delete", url).status_code, 204)
         self.assertEqual(self.send("delete", url).status_code, 404)
         self.assertFalse(InclusionRule.objects.exists())
+
+    def test_delete_refused_while_a_combination_uses_it(self):
+        part = self.create_rule()
+        combined = self.create_rule(
+            name="Combined",
+            rule_type="combined",
+            definition={
+                "operator": "or",
+                "rule_ids": [self.create_rule()["id"]],
+                "exclude_rule_ids": [part["id"]],
+            },
+        )
+        part_url = reverse("abac_rule", args=[part["id"]])
+        response = self.send("delete", part_url)
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("Combined", response.json()["message"])
+        self.assertTrue(InclusionRule.objects.filter(pk=part["id"]).exists())
+        combined_url = reverse("abac_rule", args=[combined["id"]])
+        self.assertEqual(self.send("delete", combined_url).status_code, 204)
+        self.assertEqual(self.send("delete", part_url).status_code, 204)
 
     def test_validation_errors(self):
         bad_payloads = [
@@ -262,7 +302,7 @@ class RuleApiTests(ApiTestCase):
 class ReferenceDataApiTests(ApiTestCase):
     def test_rule_types(self):
         types = self.client.get(reverse("abac_rule_types")).json()["rule_types"]
-        expected = ["elasticsearch", "lifecycle_state"]
+        expected = ["combined", "elasticsearch", "lifecycle_state"]
         if apps.is_installed("arches_resource_sets"):
             expected.append("resource_set")
         expected += ["spatial", "tile_node_value"]
