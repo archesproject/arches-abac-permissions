@@ -49,8 +49,14 @@ const excludeOptions = computed((): RuleOption[] =>
 );
 const operatorOptions = computed(
     (): { value: CombinedOperator; label: string }[] => [
-        { value: "or", label: $gettext("Matched by any of") },
-        { value: "and", label: $gettext("Matched by all of") },
+        {
+            value: "or",
+            label: $gettext("Display resources that match any of the rules"),
+        },
+        {
+            value: "and",
+            label: $gettext("Display resources that only match every rule"),
+        },
     ],
 );
 
