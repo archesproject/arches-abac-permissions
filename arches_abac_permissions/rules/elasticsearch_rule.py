@@ -14,7 +14,6 @@ from arches.app.models.models import (
     NodeGroup,
     ResourceInstance,
 )
-from arches.app.models.system_settings import settings
 from arches.app.search.components.base import SearchFilterFactory
 from arches.app.search.elasticsearch_dsl_builder import Bool, Ids, Query, Terms
 from arches.app.search.mappings import RESOURCES_INDEX
@@ -140,9 +139,7 @@ class ElasticsearchRule(InclusionRule):
 
     @classmethod
     def get_matching_resources(cls, inclusion_rule):
-        return ResourceInstance.objects.filter(
-            pk__in=search_resource_ids(cls.get_elasticsearch_filter(inclusion_rule))
-        )
+        return ResourceInstance.objects.none()
 
     @classmethod
     def matches_resource(cls, inclusion_rule, resource):
@@ -250,23 +247,3 @@ def get_resource_models():
         .order_by("pk")
         .values_list("pk", "publication_id", "is_active")
     )
-
-
-def search_resource_ids(search_filter) -> list[str]:
-    """Return the ids of every indexed resource matching ``search_filter``."""
-    search_engine = SearchEngineFactory().create()
-    query = Query(search_engine, start=0, limit=settings.SEARCH_RESULT_LIMIT)
-    query.add_query(search_filter)
-    query.include("resourceinstanceid")
-    results = query.search(index=RESOURCES_INDEX, scroll="1m")
-    scroll_id = results["_scroll_id"]
-    page = results["hits"]["hits"]
-    hits = list(page)
-    # Page until an empty page: hits.total stops counting at 10,000.
-    while page:
-        results = search_engine.es.scroll(scroll_id=scroll_id, scroll="1m")
-        scroll_id = results["_scroll_id"]
-        page = results["hits"]["hits"]
-        hits += page
-    search_engine.es.clear_scroll(scroll_id=scroll_id)
-    return [hit["_id"] for hit in hits]
