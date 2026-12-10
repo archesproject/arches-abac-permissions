@@ -12,6 +12,7 @@
     abac_map_config="{% url 'abac_map_config' %}"
     abac_controlled_list_items='(listid) => {return "{% url "abac_controlled_list_items" "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" %}".replace("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", listid)}'
     abac_resource_sets="{% url 'abac_resource_sets' %}"
+    abac_saved_searches="{% url 'abac_saved_searches' %}"
     abac_groups="{% url 'abac_groups' %}"
     abac_group='(groupid) => {return "{% url "abac_group" 0 %}".replace(/0$/, groupid)}'
     abac_users="{% url 'abac_users' %}"
