@@ -338,6 +338,11 @@ Rules are evaluated with SQL whenever permissions are checked, so a large databa
 
 Custom rule classes can return their own SQL from a `get_index_sql(cls, inclusion_rule)` classmethod; the default returns `None`.
 
+Two more optional classmethods make a rule cheaper to evaluate:
+
+- `get_matching_resource_ids(cls, inclusion_rule)` returns a single-column queryset of the ids of the matching resources. Override it when they can be read without the resource table, as the built-in area, node value and resource set rules do. The default is `get_matching_resources(inclusion_rule).values("pk")`.
+- `get_resource_filter(cls, inclusion_rule)` returns field lookups on the resource itself that match the same resources, such as the lifecycle state rule's graph and state, so a search checks each resource directly. The default returns `None`.
+
 ## Adding custom rules to your project
 
 You can write your own rule classes in your Arches project; they don't have to live in this package. The examples below use a project called `my_project`.

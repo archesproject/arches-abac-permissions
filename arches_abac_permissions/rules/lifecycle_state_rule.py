@@ -60,6 +60,14 @@ class LifecycleStateRule(InclusionRule):
         )
 
     @classmethod
+    def get_resource_filter(cls, inclusion_rule):
+        ids = cls.get_args(inclusion_rule.definition)
+        if ids is None:
+            return None
+        graph_id, state_id = ids
+        return {"graph_id": graph_id, "resource_instance_lifecycle_state_id": state_id}
+
+    @classmethod
     def matches_resource(cls, inclusion_rule, resource):
         ids = cls.get_args(inclusion_rule.definition)
         return ids is not None and ids == (

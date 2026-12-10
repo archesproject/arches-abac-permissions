@@ -91,14 +91,18 @@ class SpatialRule(InclusionRule):
 
     @classmethod
     def get_matching_resources(cls, inclusion_rule):
+        return ResourceInstance.objects.filter(
+            pk__in=cls.get_matching_resource_ids(inclusion_rule)
+        )
+
+    @classmethod
+    def get_matching_resource_ids(cls, inclusion_rule):
         args = cls.get_args(inclusion_rule.definition)
         if args is None:
-            return ResourceInstance.objects.none()
+            return GeoJSONGeometry.objects.none().values("resourceinstance_id")
         _graph_id, node_id, area, operator = args
-        return ResourceInstance.objects.filter(
-            pk__in=cls.matching_geometries(node_id, area, operator).values(
-                "resourceinstance_id"
-            )
+        return cls.matching_geometries(node_id, area, operator).values(
+            "resourceinstance_id"
         )
 
     @classmethod
