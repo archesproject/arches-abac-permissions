@@ -369,6 +369,17 @@ class AbacRuleEvaluationTests(LifecycleTestCase):
             set(filtered), {self.matching, self.also_matching, self.non_matching}
         )
 
+    def test_filter_resource_queryset_keeps_owned_resources(self):
+        ResourceInstance.objects.filter(pk=self.non_matching.pk).update(
+            principaluser=self.user
+        )
+        filtered = self.framework.filter_resource_queryset(
+            self.user, ResourceInstance.objects.filter(graph=self.graph)
+        )
+        self.assertEqual(
+            set(filtered), {self.matching, self.also_matching, self.non_matching}
+        )
+
     def test_get_permitted_resourceinstance_ids_superuser_gets_every_resource_once(
         self,
     ):

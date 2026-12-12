@@ -3,6 +3,7 @@ import uuid
 from urllib.parse import quote, urlencode
 
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 from django.urls import reverse
 from django.utils.translation import gettext_lazy
 
@@ -51,21 +52,15 @@ class LifecycleStateRule(InclusionRule):
 
     @classmethod
     def get_matching_resources(cls, inclusion_rule):
-        ids = cls.get_args(inclusion_rule.definition)
-        if ids is None:
-            return ResourceInstance.objects.none()
-        graph_id, state_id = ids
-        return ResourceInstance.objects.filter(
-            graph_id=graph_id, resource_instance_lifecycle_state_id=state_id
-        )
+        return ResourceInstance.objects.filter(cls.get_resource_filter(inclusion_rule))
 
     @classmethod
     def get_resource_filter(cls, inclusion_rule):
         ids = cls.get_args(inclusion_rule.definition)
         if ids is None:
-            return None
+            return Q(pk__in=[])
         graph_id, state_id = ids
-        return {"graph_id": graph_id, "resource_instance_lifecycle_state_id": state_id}
+        return Q(graph_id=graph_id, resource_instance_lifecycle_state_id=state_id)
 
     @classmethod
     def matches_resource(cls, inclusion_rule, resource):

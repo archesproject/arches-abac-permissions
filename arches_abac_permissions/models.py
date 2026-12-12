@@ -54,9 +54,9 @@ class InclusionRule(models.Model):
     @classmethod
     def get_resource_filter(cls, inclusion_rule):
         """
-        Return field lookups on the resource instance itself matching exactly
-        the resources ``get_matching_resources`` returns, or None when matching
-        needs anything beyond the resource's own columns.
+        Return a Q on the resource instance's own columns matching exactly the
+        resources ``get_matching_resources`` returns, or None when matching
+        needs anything beyond those columns.
         """
         return None
 

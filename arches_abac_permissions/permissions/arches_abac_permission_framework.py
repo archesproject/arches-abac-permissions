@@ -137,8 +137,11 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
         resource instances it matches, for the rules that grant ``user``'s
         groups ``permission``.
         """
+        return self._rule_matches(self.get_granted_rules(user, permission))
+
+    def _rule_matches(self, rules):
         rule_matches = []
-        for rule in self.get_granted_rules(user, permission):
+        for rule in rules:
             matching = self.evaluate_rule(
                 rule, lambda r: r.get_matching_resource_ids_for_rule(), default=None
             )
@@ -166,7 +169,12 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
         permitted = super().get_permitted_resourceinstance_ids(user, permission)
         if user.is_superuser:
             return permitted
-        rule_matches = self.get_abac_rule_matches(user, permission)
+        return self._union_rule_matches(
+            permitted, self.get_granted_rules(user, permission)
+        )
+
+    def _union_rule_matches(self, permitted, rules):
+        rule_matches = self._rule_matches(rules)
         if not rule_matches:
             return permitted
         return permitted.union(*rule_matches, all=False)
@@ -182,33 +190,34 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
         When every rule granting ``user`` ``permission`` can say which
         resources it matches from the resource's own columns, filter on those
         columns directly instead of collecting every matching id first.
-        Otherwise filter as the default-deny framework does.
+        Otherwise filter on the permitted ids, as the default-deny framework
+        does.
         """
         if user.is_superuser:
             return queryset
 
-        resource_filters = []
-        for rule in self.get_granted_rules(user, permission):
-            resource_filter = self.evaluate_rule(
+        rules = list(self.get_granted_rules(user, permission))
+        resource_filters = [
+            self.evaluate_rule(
                 rule, lambda r: r.get_resource_filter_for_rule(), default=None
             )
-            if resource_filter is None:
-                resource_filters = []
-                break
-            resource_filters.append(resource_filter)
-
-        if not resource_filters or not self._references_resource(
-            queryset.model, resourceinstance_field
+            for rule in rules
+        ]
+        if (
+            not resource_filters
+            or None in resource_filters
+            or not self._references_resource(queryset.model, resourceinstance_field)
         ):
-            return super().filter_resource_queryset(
-                user, queryset, resourceinstance_field, permission
+            permitted = self._union_rule_matches(
+                super().get_permitted_resourceinstance_ids(user, permission), rules
             )
+            return queryset.filter(**{f"{resourceinstance_field}__in": permitted})
 
         visible = Q(pk__in=self.get_granted_resourceinstance_ids(user, permission)) | Q(
             principaluser_id=user.id
         )
         for resource_filter in resource_filters:
-            visible |= Q(**resource_filter)
+            visible |= resource_filter
         if issubclass(queryset.model, ResourceInstance):
             return queryset.filter(visible)
         return queryset.filter(
