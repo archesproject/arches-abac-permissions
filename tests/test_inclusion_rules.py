@@ -369,6 +369,17 @@ class AbacRuleEvaluationTests(LifecycleTestCase):
             set(filtered), {self.matching, self.also_matching, self.non_matching}
         )
 
+    def test_filter_resource_queryset_keeps_owned_resources(self):
+        ResourceInstance.objects.filter(pk=self.non_matching.pk).update(
+            principaluser=self.user
+        )
+        filtered = self.framework.filter_resource_queryset(
+            self.user, ResourceInstance.objects.filter(graph=self.graph)
+        )
+        self.assertEqual(
+            set(filtered), {self.matching, self.also_matching, self.non_matching}
+        )
+
     def test_get_permitted_resourceinstance_ids_superuser_gets_every_resource_once(
         self,
     ):
@@ -505,8 +516,13 @@ class AbacRuleEvaluationTests(LifecycleTestCase):
                 self.framework.get_perms(self.user, self.matching)
 
     def test_filter_resource_queryset_raises_database_error(self):
-        with mock.patch.object(
-            LifecycleStateRule, "get_matching_resources", side_effect=DatabaseError
+        with (
+            mock.patch.object(
+                LifecycleStateRule, "get_matching_resources", side_effect=DatabaseError
+            ),
+            mock.patch.object(
+                LifecycleStateRule, "get_resource_filter", side_effect=DatabaseError
+            ),
         ):
             with self.assertRaises(DatabaseError):
                 self.framework.filter_resource_queryset(
