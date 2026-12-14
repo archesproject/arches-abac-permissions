@@ -18,8 +18,9 @@ from __future__ import annotations
 import logging
 
 from django.contrib.auth.models import Group, User
+from django.core.exceptions import FieldDoesNotExist
 from django.db import DatabaseError
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 
 from arches.app.models.models import ResourceInstance
 from arches.app.models.system_settings import settings
@@ -132,13 +133,17 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
 
     def get_abac_rule_matches(self, user: User, permission: str):
         """
-        Return one queryset per inclusion rule, of the resource instances it
-        matches, for the rules that grant ``user``'s groups ``permission``.
+        Return one single-column queryset per inclusion rule, of the ids of the
+        resource instances it matches, for the rules that grant ``user``'s
+        groups ``permission``.
         """
+        return self._rule_matches(self.get_granted_rules(user, permission))
+
+    def _rule_matches(self, rules):
         rule_matches = []
-        for rule in self.get_granted_rules(user, permission):
+        for rule in rules:
             matching = self.evaluate_rule(
-                rule, lambda r: r.get_matching_resources(), default=None
+                rule, lambda r: r.get_matching_resource_ids_for_rule(), default=None
             )
             if matching is not None:
                 rule_matches.append(matching)
@@ -150,8 +155,8 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
         ``permission`` by the inclusion rules assigned to its groups.
         """
         matches = Q()
-        for matching in self.get_abac_rule_matches(user, permission):
-            matches |= Q(pk__in=matching.values("pk"))
+        for matching_ids in self.get_abac_rule_matches(user, permission):
+            matches |= Q(pk__in=matching_ids)
         if not matches:
             return ResourceInstance.objects.none()
         return ResourceInstance.objects.filter(matches)
@@ -164,13 +169,74 @@ class ArchesAbacPermissionFramework(ArchesDefaultDenyPermissionFramework):
         permitted = super().get_permitted_resourceinstance_ids(user, permission)
         if user.is_superuser:
             return permitted
-        rule_matches = [
-            matching.values("resourceinstanceid")
-            for matching in self.get_abac_rule_matches(user, permission)
-        ]
+        return self._union_rule_matches(
+            permitted, self.get_granted_rules(user, permission)
+        )
+
+    def _union_rule_matches(self, permitted, rules):
+        rule_matches = self._rule_matches(rules)
         if not rule_matches:
             return permitted
-        return permitted.union(*rule_matches, all=True)
+        return permitted.union(*rule_matches, all=False)
+
+    def filter_resource_queryset(
+        self,
+        user: User,
+        queryset,
+        resourceinstance_field: str = "resourceinstanceid",
+        permission: str = "models.view_resourceinstance",
+    ):
+        """
+        When every rule granting ``user`` ``permission`` can say which
+        resources it matches from the resource's own columns, filter on those
+        columns directly instead of collecting every matching id first.
+        Otherwise filter on the permitted ids, as the default-deny framework
+        does.
+        """
+        if user.is_superuser:
+            return queryset
+
+        rules = list(self.get_granted_rules(user, permission))
+        resource_filters = [
+            self.evaluate_rule(
+                rule, lambda r: r.get_resource_filter_for_rule(), default=None
+            )
+            for rule in rules
+        ]
+        if (
+            not resource_filters
+            or None in resource_filters
+            or not self._references_resource(queryset.model, resourceinstance_field)
+        ):
+            permitted = self._union_rule_matches(
+                super().get_permitted_resourceinstance_ids(user, permission), rules
+            )
+            return queryset.filter(**{f"{resourceinstance_field}__in": permitted})
+
+        visible = Q(pk__in=self.get_granted_resourceinstance_ids(user, permission)) | Q(
+            principaluser_id=user.id
+        )
+        for resource_filter in resource_filters:
+            visible |= resource_filter
+        if issubclass(queryset.model, ResourceInstance):
+            return queryset.filter(visible)
+        return queryset.filter(
+            Exists(
+                ResourceInstance.objects.filter(
+                    visible, pk=OuterRef(resourceinstance_field)
+                )
+            )
+        )
+
+    @staticmethod
+    def _references_resource(model, resourceinstance_field):
+        if issubclass(model, ResourceInstance):
+            return resourceinstance_field in ("pk", "resourceinstanceid")
+        try:
+            field = model._meta.get_field(resourceinstance_field)
+        except FieldDoesNotExist:
+            return False
+        return field.is_relation and issubclass(field.related_model, ResourceInstance)
 
     def get_filtered_instances(
         self,
