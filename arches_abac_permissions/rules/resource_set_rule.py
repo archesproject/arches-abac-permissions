@@ -41,10 +41,15 @@ class ResourceSetRule(InclusionRule):
 
     @classmethod
     def get_matching_resources(cls, inclusion_rule):
-        set_id = cls.get_args(inclusion_rule.definition)
-        members = ResourceSetMember.objects.filter(resource_set_id=set_id)
         return ResourceInstance.objects.filter(
-            pk__in=members.values("resource_instance_id")
+            pk__in=cls.get_matching_resource_ids(inclusion_rule)
+        )
+
+    @classmethod
+    def get_matching_resource_ids(cls, inclusion_rule):
+        set_id = cls.get_args(inclusion_rule.definition)
+        return ResourceSetMember.objects.filter(resource_set_id=set_id).values(
+            "resource_instance_id"
         )
 
     @classmethod

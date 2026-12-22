@@ -4,7 +4,7 @@ from typing import NamedTuple
 
 from django.apps import apps
 from django.core.exceptions import ValidationError
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Q
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 
@@ -99,13 +99,17 @@ class TileNodeValueRule(InclusionRule):
 
     @classmethod
     def get_matching_resources(cls, inclusion_rule):
+        return ResourceInstance.objects.filter(
+            pk__in=cls.get_matching_resource_ids(inclusion_rule)
+        )
+
+    @classmethod
+    def get_matching_resource_ids(cls, inclusion_rule):
         args = cls.get_args(inclusion_rule.definition)
         tiles = args and cls.get_tiles(args)
         if tiles is None:
-            return ResourceInstance.objects.none()
-        return ResourceInstance.objects.filter(
-            Exists(tiles.filter(resourceinstance_id=OuterRef("pk")))
-        )
+            return TileModel.objects.none().values("resourceinstance_id")
+        return tiles.values("resourceinstance_id")
 
     @classmethod
     def matches_resource(cls, inclusion_rule, resource):
